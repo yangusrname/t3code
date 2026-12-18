@@ -117,6 +117,7 @@ jobs:
           key: personal-nitro-android-v1-${{ hashFiles('apps/mobile-nitro/android/gradle/**', 'apps/mobile-nitro/android/build.gradle*', 'apps/mobile-nitro/android/app/build.gradle.kts', 'pnpm-lock.yaml') }}
           restore-keys: |
             personal-nitro-android-v1-
+          save-always: true
 
       - name: Install native build tools
         run: |
@@ -183,7 +184,8 @@ jobs:
           ./gradlew :app:assembleRelease --no-daemon "${args[@]}"
           apk="$PWD/app/build/outputs/apk/release/app-release.apk"
           ls -lh "$apk"
-          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          android_sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          apksigner="$(ls -d "$android_sdk"/build-tools/*/apksigner | sort -V | tail -1)"
           "$apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256' | sed 's/^/- Android signing certificate /' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Android release APK artifact

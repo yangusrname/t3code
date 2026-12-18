@@ -3356,11 +3356,29 @@ function collectUnpackedAsarFiles(
   return output;
 }
 
-const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(function* (root: string) {
+const SERVER_COMPILE_CACHE_DIR = "server-compile-cache";
+const SERVER_COMPILE_CACHE_FILE_PATTERN = /^(?:manifest\.json|[a-f0-9]{8})$/;
+
+const isPreparedServerCompileCacheEntry = (
+  entryPath: string,
+  compileCacheDir: string,
+  name: string,
+  kind: string,
+  path: Path.Path,
+): boolean =>
+  kind === "File" &&
+  path.dirname(entryPath) === compileCacheDir &&
+  SERVER_COMPILE_CACHE_FILE_PATTERN.test(name);
+
+const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(function* (
+  root: string,
+  options?: { readonly serverCompileCacheDir?: string },
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const pendingDirectories = [root];
   let count = 0;
+  let preparedCacheFiles = 0;
 
   while (pendingDirectories.length > 0) {
     const directory = pendingDirectories.pop();
@@ -3372,12 +3390,25 @@ const countPayloadFiles = Effect.fn("desktopArtifact.countPayloadFiles")(functio
       if (kind === "Directory") {
         pendingDirectories.push(entryPath);
       } else if (kind === "File") {
-        count += 1;
+        if (
+          options?.serverCompileCacheDir !== undefined &&
+          isPreparedServerCompileCacheEntry(
+            entryPath,
+            options.serverCompileCacheDir,
+            name,
+            kind,
+            path,
+          )
+        ) {
+          preparedCacheFiles += 1;
+        } else {
+          count += 1;
+        }
       }
     }
   }
 
-  return count;
+  return { fileCount: count, preparedCacheFiles } as const;
 });
 
 export const verifyWindowsPrimaryFffNativeLoad = Effect.fn(
@@ -3689,7 +3720,10 @@ export const validateWindowsPackagedPayload = Effect.fn(
     }
   }
 
-  const fileCount = yield* countPayloadFiles(packagedAppDir);
+  // Native Windows builds pre-warm V8 bytecode into resources/server-compile-cache; exclude only valid cache files.
+  const { fileCount, preparedCacheFiles } = yield* countPayloadFiles(packagedAppDir, {
+    serverCompileCacheDir: path.join(resourcesDir, SERVER_COMPILE_CACHE_DIR),
+  });
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "file-limit-exceeded",
@@ -3707,7 +3741,7 @@ export const validateWindowsPackagedPayload = Effect.fn(
   });
 
   yield* Effect.log(
-    `[desktop-artifact] Validated Windows payload (${String(fileCount)} files, ${String(unpackedFiles.length)} sidecar natives).`,
+    `[desktop-artifact] Validated Windows payload (${String(fileCount)} files, ${String(preparedCacheFiles)} compile-cache files, ${String(unpackedFiles.length)} sidecar natives).`,
   );
   return { packagedAppDir, fileCount, unpackedFiles } as const;
 });

@@ -645,7 +645,7 @@ class HybridT3Platform : HybridT3PlatformSpec() {
       null
     } else {
       T3DeviceWakeReceiver.addListener { data ->
-        listener(data["request_id"] ?: "", data["environmentId"] ?: "")
+        listener.callAndForget(data["request_id"] ?: "", data["environmentId"] ?: "")
       }
     }
   }
