@@ -4140,6 +4140,14 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
+              isPersonalAgentThread={
+                isServerThread &&
+                serverConfig !== null &&
+                serverConfig.settings.personalAgent.enabled &&
+                (serverConfig.settings.personalAgent.threadId === activeThread.id ||
+                  (serverConfig.settings.personalAgent.projectId !== null &&
+                    serverConfig.settings.personalAgent.projectId === activeThread.projectId))
+              }
               activeThreadTitle={activeThread.title}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null

@@ -1,0 +1,201 @@
+import * as Schema from "effect/Schema";
+import { NonNegativeInt, ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+import { PersonalAgentSettings, PersonalAgentSettingsPatch } from "./personalAgent.ts";
+
+export const PersonalAgentAdapterKind = Schema.Literals(["hermes", "builtin"]);
+export type PersonalAgentAdapterKind = typeof PersonalAgentAdapterKind.Type;
+
+export const PersonalAgentCapabilities = Schema.Struct({
+  adapterKind: PersonalAgentAdapterKind,
+  hermesHome: Schema.NullOr(TrimmedString),
+  supportsSoul: Schema.Boolean,
+  supportsMemory: Schema.Boolean,
+  supportsSkills: Schema.Boolean,
+  supportsSkillLock: Schema.Boolean,
+  supportsSkillHub: Schema.Boolean,
+  supportsHermesCron: Schema.Boolean,
+  supportsHostTasks: Schema.Boolean,
+});
+export type PersonalAgentCapabilities = typeof PersonalAgentCapabilities.Type;
+
+export const PersonalAgentHubOverview = Schema.Struct({
+  settings: PersonalAgentSettings,
+  capabilities: PersonalAgentCapabilities,
+  activeThreadId: Schema.NullOr(ThreadId),
+  activeThreadTitle: Schema.NullOr(Schema.String),
+  pendingApprovalsCount: NonNegativeInt,
+  runningSubagentsCount: NonNegativeInt,
+  onlinePhoneDevicesCount: NonNegativeInt,
+  directPushConfigured: Schema.Boolean,
+});
+export type PersonalAgentHubOverview = typeof PersonalAgentHubOverview.Type;
+
+export const PersonalAgentUpdateSettingsInput = Schema.Struct({
+  patch: PersonalAgentSettingsPatch,
+});
+export type PersonalAgentUpdateSettingsInput = typeof PersonalAgentUpdateSettingsInput.Type;
+
+export const PersonalAgentSoulPreset = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  label: Schema.String,
+  description: Schema.String,
+  content: Schema.String,
+});
+export type PersonalAgentSoulPreset = typeof PersonalAgentSoulPreset.Type;
+
+export const PersonalAgentSoulDocument = Schema.Struct({
+  content: Schema.String,
+  mtimeMs: Schema.Number,
+  etag: Schema.String,
+  path: Schema.String,
+  hasBackup: Schema.Boolean,
+  presets: Schema.Array(PersonalAgentSoulPreset),
+});
+export type PersonalAgentSoulDocument = typeof PersonalAgentSoulDocument.Type;
+
+export const PersonalAgentSaveSoulInput = Schema.Struct({
+  content: Schema.String,
+  expectedEtag: Schema.optionalKey(Schema.String),
+});
+export type PersonalAgentSaveSoulInput = typeof PersonalAgentSaveSoulInput.Type;
+
+export const PersonalAgentMemoryScope = Schema.Literals(["memory", "user"]);
+export type PersonalAgentMemoryScope = typeof PersonalAgentMemoryScope.Type;
+
+export const PersonalAgentMemoryEntry = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  content: Schema.String,
+  charCount: NonNegativeInt,
+});
+export type PersonalAgentMemoryEntry = typeof PersonalAgentMemoryEntry.Type;
+
+export const PersonalAgentMemorySection = Schema.Struct({
+  scope: PersonalAgentMemoryScope,
+  path: Schema.String,
+  raw: Schema.String,
+  entries: Schema.Array(PersonalAgentMemoryEntry),
+  charCount: NonNegativeInt,
+  charLimit: NonNegativeInt,
+  mtimeMs: Schema.Number,
+  etag: Schema.String,
+  hasBackup: Schema.Boolean,
+});
+export type PersonalAgentMemorySection = typeof PersonalAgentMemorySection.Type;
+
+export const PersonalAgentMemorySnapshot = Schema.Struct({
+  memory: PersonalAgentMemorySection,
+  user: PersonalAgentMemorySection,
+});
+export type PersonalAgentMemorySnapshot = typeof PersonalAgentMemorySnapshot.Type;
+
+export const PersonalAgentSaveMemoryInput = Schema.Struct({
+  scope: PersonalAgentMemoryScope,
+  raw: Schema.String,
+  expectedEtag: Schema.optionalKey(Schema.String),
+});
+export type PersonalAgentSaveMemoryInput = typeof PersonalAgentSaveMemoryInput.Type;
+
+export const PersonalAgentUpsertMemoryEntryInput = Schema.Struct({
+  scope: PersonalAgentMemoryScope,
+  index: Schema.optionalKey(NonNegativeInt),
+  content: TrimmedNonEmptyString,
+  expectedEtag: Schema.optionalKey(Schema.String),
+});
+export type PersonalAgentUpsertMemoryEntryInput = typeof PersonalAgentUpsertMemoryEntryInput.Type;
+
+export const PersonalAgentDeleteMemoryEntryInput = Schema.Struct({
+  scope: PersonalAgentMemoryScope,
+  index: NonNegativeInt,
+  expectedEtag: Schema.optionalKey(Schema.String),
+});
+export type PersonalAgentDeleteMemoryEntryInput = typeof PersonalAgentDeleteMemoryEntryInput.Type;
+
+export const PersonalAgentDistillCandidate = Schema.Struct({
+  scope: PersonalAgentMemoryScope,
+  content: TrimmedNonEmptyString,
+});
+export type PersonalAgentDistillCandidate = typeof PersonalAgentDistillCandidate.Type;
+
+export const PersonalAgentDistillThreadInput = Schema.Struct({
+  threadId: ThreadId,
+  applyEntries: Schema.optionalKey(Schema.Array(PersonalAgentDistillCandidate)),
+});
+export type PersonalAgentDistillThreadInput = typeof PersonalAgentDistillThreadInput.Type;
+
+export const PersonalAgentDistillThreadResult = Schema.Struct({
+  candidates: Schema.Array(PersonalAgentDistillCandidate),
+  appliedCount: NonNegativeInt,
+  snapshot: PersonalAgentMemorySnapshot,
+});
+export type PersonalAgentDistillThreadResult = typeof PersonalAgentDistillThreadResult.Type;
+
+export const PersonalFileEntry = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  kind: Schema.Literals(["file", "directory"]),
+  sizeBytes: NonNegativeInt,
+  mtimeMs: Schema.Number,
+  mimeType: Schema.NullOr(Schema.String),
+});
+export type PersonalFileEntry = typeof PersonalFileEntry.Type;
+
+export const PersonalFileListInput = Schema.Struct({
+  directory: Schema.optionalKey(TrimmedString),
+  limit: Schema.optionalKey(
+    NonNegativeInt.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(500)),
+  ),
+  offset: Schema.optionalKey(NonNegativeInt),
+});
+export type PersonalFileListInput = typeof PersonalFileListInput.Type;
+
+export const PersonalFileListResult = Schema.Struct({
+  roots: Schema.Array(Schema.String),
+  currentDir: Schema.String,
+  parentDir: Schema.NullOr(Schema.String),
+  entries: Schema.Array(PersonalFileEntry),
+  hasMore: Schema.Boolean,
+});
+export type PersonalFileListResult = typeof PersonalFileListResult.Type;
+
+export const PersonalDeliverableItem = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: Schema.String,
+  path: Schema.String,
+  source: Schema.Literals(["attachment", "tool_write", "message_path"]),
+  sizeBytes: NonNegativeInt,
+  mimeType: Schema.NullOr(Schema.String),
+  mtimeMs: Schema.Number,
+  attachmentId: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type PersonalDeliverableItem = typeof PersonalDeliverableItem.Type;
+
+export const PersonalThreadDeliverablesInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type PersonalThreadDeliverablesInput = typeof PersonalThreadDeliverablesInput.Type;
+
+export const PersonalThreadDeliverablesResult = Schema.Struct({
+  threadId: ThreadId,
+  items: Schema.Array(PersonalDeliverableItem),
+});
+export type PersonalThreadDeliverablesResult = typeof PersonalThreadDeliverablesResult.Type;
+
+export class PersonalAgentHubError extends Schema.TaggedError<PersonalAgentHubError>()(
+  "PersonalAgentHubError",
+  {
+    code: Schema.Literals([
+      "forbidden_path",
+      "not_found",
+      "conflict",
+      "invalid_input",
+      "io",
+      "unsupported",
+    ]),
+    detail: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}

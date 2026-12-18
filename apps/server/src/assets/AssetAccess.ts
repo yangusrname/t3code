@@ -1,6 +1,7 @@
 import type { AssetResource } from "@t3tools/contracts";
 import {
   AssetAttachmentNotFoundError,
+  AssetPersonalFileForbiddenError,
   AssetSourceControlMediaUrlValidationError,
   AssetPreviewTypeValidationError,
   AssetProjectFaviconInspectionError,
@@ -13,6 +14,7 @@ import {
   AssetWorkspacePathValidationError,
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
+  DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
   NativeAppIconReference,
@@ -70,6 +72,8 @@ import {
   type OpenMediaFile,
 } from "./MediaFile.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
+import { makePersonalPathPolicy } from "../personalAgent/personalPathPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export const ASSET_ROUTE_PREFIX = "/api/assets";
@@ -149,6 +153,15 @@ const AssetClaimsSchema = Schema.Union([
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("media-file-exact"),
+    filePath: Schema.String,
+    download: Schema.optionalKey(Schema.Boolean),
+    device: Schema.String,
+    inode: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("personal-file"),
     filePath: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
@@ -409,6 +422,17 @@ const resolveCanonicalWorkspaceFileForRequest = (input: {
     ),
     Effect.orElseSucceed(() => null),
   );
+
+const allowedPersonalRoots = Effect.fnUntraced(function* () {
+  const settingsOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  if (Option.isNone(settingsOpt)) {
+    return DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS;
+  }
+  const settings = yield* settingsOpt.value.getSettings.pipe(Effect.option);
+  return Option.isSome(settings)
+    ? settings.value.personalAgent.allowedFileRoots
+    : DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS;
+});
 
 const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMediaFileAsset")(
   function* (input: {
@@ -737,6 +761,69 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
       fileRevision = finalized.fileRevision;
+      break;
+    }
+    case "personal-file": {
+      if (isNetworkPath(input.resource.path)) {
+        return yield* new AssetPersonalFileForbiddenError({ resource: input.resource });
+      }
+      const policy = yield* makePersonalPathPolicy.pipe(
+        Effect.catchTags({
+          PersonalAgentHubError: () =>
+            Effect.fail(new AssetPersonalFileForbiddenError({ resource: input.resource })),
+        }),
+      );
+      const roots = yield* allowedPersonalRoots();
+      const canonicalFile = yield* policy.resolveAllowedPath(input.resource.path, roots).pipe(
+        Effect.catchTags({
+          PersonalAgentHubError: () =>
+            Effect.fail(new AssetPersonalFileForbiddenError({ resource: input.resource })),
+        }),
+      );
+      const download = input.resource.disposition !== "inline";
+      if (!download && hostPreviewMimeTypeFromExtension(path.extname(canonicalFile)) === null) {
+        return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
+      }
+      const wantsDimensions = HEADER_IMAGE_EXTENSIONS.has(
+        path.extname(canonicalFile).toLowerCase(),
+      );
+      const opened = yield* openMediaFile(canonicalFile).pipe(
+        Effect.flatMap((file) =>
+          file === null
+            ? Effect.succeed(null)
+            : Effect.map(
+                wantsDimensions
+                  ? readImageDimensionsFromOpenFile(canonicalFile, file)
+                  : Effect.succeed(null),
+                (dimensions) => ({
+                  identity: { device: file.info.dev.toString(), inode: file.info.ino.toString() },
+                  fileRevision: mediaFileRevision(file.info),
+                  dimensions,
+                }),
+              ),
+        ),
+        Effect.scoped,
+        Effect.mapError(
+          (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
+        ),
+      );
+      if (!opened) {
+        return yield* new AssetWorkspaceAssetNotFoundError({
+          resource: input.resource,
+          checkedPath: input.resource.path,
+        });
+      }
+      claims = {
+        version: 1,
+        kind: "personal-file",
+        filePath: canonicalFile,
+        ...(download ? { download: true } : {}),
+        ...opened.identity,
+        expiresAt,
+      };
+      fileName = path.basename(canonicalFile);
+      imageDimensions = opened.dimensions;
+      fileRevision = opened.fileRevision;
       break;
     }
     case "attachment": {
@@ -1130,6 +1217,38 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const decodedPath = decodeRelativePath(relativePath);
   if (decodedPath === null) return null;
   const path = yield* Path.Path;
+  if (claims.kind === "personal-file") {
+    if (decodedPath !== path.basename(claims.filePath)) return null;
+    const policy = yield* makePersonalPathPolicy.pipe(Effect.orElseSucceed(() => null));
+    if (policy === null) return null;
+    const roots = yield* allowedPersonalRoots();
+    const canonicalFile = yield* policy
+      .resolveAllowedPath(claims.filePath, roots)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (canonicalFile !== claims.filePath) return null;
+    const mimeType = claims.download
+      ? "application/octet-stream"
+      : hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
+    if (!mimeType) return null;
+    const file = yield* openMediaFile(canonicalFile, claims).pipe(
+      Effect.tapError((cause) =>
+        Effect.logError("Failed to open canonical personal file.", {
+          filePath: canonicalFile,
+          cause,
+        }),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+    return file
+      ? ({
+          kind: "file",
+          path: canonicalFile,
+          mimeType,
+          file,
+          ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
+        } satisfies ResolvedAsset)
+      : null;
+  }
   if (claims.kind === "media-file-exact") {
     if (decodedPath !== path.basename(claims.filePath)) return null;
     const canonicalFile = yield* resolveCanonicalFile(claims.filePath).pipe(

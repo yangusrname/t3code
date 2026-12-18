@@ -103,6 +103,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetStorageCleanupReport]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetDatabaseStorage]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetHubOverview]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetSoul]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetMemory]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListFiles]: AuthFilesystemReadScope,
+  [WS_METHODS.personalAgentListThreadDeliverables]: AuthOrchestrationReadScope,
   [WS_METHODS.toolsList]: AuthOrchestrationReadScope,
   // Other agents' configs can name private URLs and commands; only someone who manages agents sees them.
   [WS_METHODS.toolsAgentMcpServers]: AuthProvidersManageScope,
@@ -346,6 +351,7 @@ const requiredScopesForRpcCall = (
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||
       resource._tag === "draft-workspace-file" ||
+      resource._tag === "personal-file" ||
       (resource._tag === "native-app-icon" && resource.app._tag === "app-path")
         ? AuthFilesystemReadScope
         : AuthOrchestrationReadScope,

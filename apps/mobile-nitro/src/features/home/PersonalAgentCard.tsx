@@ -1,3 +1,4 @@
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadHasUnseenCompletion } from "@t3tools/client-runtime/state/thread-list";
 import type { PersonalAgentSettings } from "@t3tools/contracts";
@@ -23,7 +24,9 @@ export interface PersonalAgentCardProps {
   readonly sidebarPane?: boolean;
   readonly onOpen: () => void;
   readonly onNewConversation: () => void;
+  readonly onOpenHub: () => void;
   readonly onSelectHistoryThread: (thread: EnvironmentThreadShell) => void;
+  readonly onArchiveHistoryThread: (thread: EnvironmentThreadShell) => void;
 }
 
 export function PersonalAgentCard(props: PersonalAgentCardProps) {
@@ -40,7 +43,9 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
     canOperate,
     onOpen,
     onNewConversation,
+    onOpenHub,
     onSelectHistoryThread,
+    onArchiveHistoryThread,
   } = props;
 
   const displayName = settings.displayName.trim() || "Hermes";
@@ -246,27 +251,42 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
                 />
               </Pressable>
 
-              {canOperate ? (
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                {canOperate ? (
+                  <Pressable
+                    onPress={onNewConversation}
+                    disabled={isBusy}
+                    layout={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingLeft: 8,
+                      paddingRight: 8,
+                      paddingTop: 4,
+                      paddingBottom: 4,
+                    }}
+                    style={{ cornerRadius: 8 }}
+                  >
+                    <Icon name="plus" size={14} color={theme.foreground} />
+                    <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+                      {m(msg("New"))}
+                    </Text>
+                  </Pressable>
+                ) : null}
                 <Pressable
-                  onPress={onNewConversation}
+                  onPress={onOpenHub}
                   disabled={isBusy}
                   layout={{
-                    flexDirection: "row",
+                    width: 28,
+                    height: 28,
                     alignItems: "center",
-                    gap: 4,
-                    paddingLeft: 8,
-                    paddingRight: 8,
-                    paddingTop: 4,
-                    paddingBottom: 4,
+                    justifyContent: "center",
                   }}
                   style={{ cornerRadius: 8 }}
                 >
-                  <Icon name="plus" size={14} color={theme.foreground} />
-                  <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
-                    {m(msg("New"))}
-                  </Text>
+                  <Icon name="gearshape" size={15} color={theme.muted} />
                 </Pressable>
-              ) : null}
+              </View>
             </View>
           </>
         ) : null}
@@ -285,45 +305,71 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
                   const sessionKey = `${session.environmentId}:${session.id}`;
                   const selected = selectedThreadKey === sessionKey;
                   const sessionTitle = session.title.trim() || displayName;
+                  const canArchiveSession = canOperate && threadRuntimeCanArchive(session.runtime);
                   return (
-                    <Pressable
+                    <View
                       key={sessionKey}
-                      disabled={isBusy}
-                      onPress={() => onSelectHistoryThread(session)}
                       layout={{
                         flexDirection: "row",
                         alignItems: "center",
-                        gap: 8,
-                        paddingLeft: 10,
-                        paddingRight: 10,
-                        paddingTop: 8,
-                        paddingBottom: 8,
+                        gap: 4,
                       }}
                       style={{
                         cornerRadius: 8,
                         background: selected ? theme.cardAlt : "transparent",
                       }}
                     >
-                      <View
-                        layout={{ width: 6, height: 6 }}
-                        style={{
-                          cornerRadius: 3,
-                          background:
-                            thread?.id === session.id
-                              ? theme.online
-                              : themeColorWithAlpha(theme.muted, 0.45),
+                      <Pressable
+                        disabled={isBusy}
+                        onPress={() => onSelectHistoryThread(session)}
+                        layout={{
+                          flex: 1,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                          paddingLeft: 10,
+                          paddingRight: canArchiveSession ? 6 : 10,
+                          paddingTop: 8,
+                          paddingBottom: 8,
                         }}
-                      />
-                      <Text
-                        fontSize={13}
-                        fontWeight={selected ? "semibold" : "regular"}
-                        color={theme.foreground}
-                        numberOfLines={1}
-                        layout={{ flex: 1 }}
                       >
-                        {sessionTitle}
-                      </Text>
-                    </Pressable>
+                        <View
+                          layout={{ width: 6, height: 6 }}
+                          style={{
+                            cornerRadius: 3,
+                            background:
+                              thread?.id === session.id
+                                ? theme.online
+                                : themeColorWithAlpha(theme.muted, 0.45),
+                          }}
+                        />
+                        <Text
+                          fontSize={13}
+                          fontWeight={selected ? "semibold" : "regular"}
+                          color={theme.foreground}
+                          numberOfLines={1}
+                          layout={{ flex: 1 }}
+                        >
+                          {sessionTitle}
+                        </Text>
+                      </Pressable>
+                      {canArchiveSession ? (
+                        <Pressable
+                          disabled={isBusy}
+                          onPress={() => onArchiveHistoryThread(session)}
+                          layout={{
+                            width: 30,
+                            height: 30,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            marginRight: 4,
+                          }}
+                          style={{ cornerRadius: 6 }}
+                        >
+                          <Icon name="archivebox" size={14} color={theme.muted} />
+                        </Pressable>
+                      ) : null}
+                    </View>
                   );
                 })}
               </View>

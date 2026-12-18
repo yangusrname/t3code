@@ -1520,6 +1520,83 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.personalAgentSelectThread,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    personalAgentHubOverview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-hub-overview",
+      tag: WS_METHODS.personalAgentGetHubOverview,
+      staleTimeMs: 5_000,
+    }),
+    getPersonalAgentHubOverview: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-hub-overview",
+      tag: WS_METHODS.personalAgentGetHubOverview,
+    }),
+    updatePersonalAgentSettings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-personal-agent-settings",
+      tag: WS_METHODS.personalAgentUpdateSettings,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    personalAgentSoul: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-soul",
+      tag: WS_METHODS.personalAgentGetSoul,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentSoul: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-soul",
+      tag: WS_METHODS.personalAgentGetSoul,
+    }),
+    savePersonalAgentSoul: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-personal-agent-soul",
+      tag: WS_METHODS.personalAgentSaveSoul,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    restorePersonalAgentSoulBackup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:restore-personal-agent-soul-backup",
+      tag: WS_METHODS.personalAgentRestoreSoulBackup,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    personalAgentMemory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-memory",
+      tag: WS_METHODS.personalAgentGetMemory,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-memory",
+      tag: WS_METHODS.personalAgentGetMemory,
+    }),
+    savePersonalAgentMemoryDocument: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-personal-agent-memory-document",
+      tag: WS_METHODS.personalAgentSaveMemoryDocument,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    upsertPersonalAgentMemoryEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:upsert-personal-agent-memory-entry",
+      tag: WS_METHODS.personalAgentUpsertMemoryEntry,
+    }),
+    deletePersonalAgentMemoryEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:delete-personal-agent-memory-entry",
+      tag: WS_METHODS.personalAgentDeleteMemoryEntry,
+    }),
+    distillPersonalAgentThreadToMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:distill-personal-agent-thread-to-memory",
+      tag: WS_METHODS.personalAgentDistillThreadToMemory,
+    }),
+    personalAgentFiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-files",
+      tag: WS_METHODS.personalAgentListFiles,
+      staleTimeMs: 0,
+    }),
+    listPersonalAgentFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-files",
+      tag: WS_METHODS.personalAgentListFiles,
+    }),
+    personalAgentThreadDeliverables: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-thread-deliverables",
+      tag: WS_METHODS.personalAgentListThreadDeliverables,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentThreadDeliverables: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-thread-deliverables",
+      tag: WS_METHODS.personalAgentListThreadDeliverables,
+    }),
     registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:direct-push-register",
       tag: WS_METHODS.directPushRegisterDevice,

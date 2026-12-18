@@ -1840,6 +1840,18 @@ function ChatsContent() {
     });
   }, [m, personalAgentBusy, personalAgentEntry, splitRole, stackNavigation]);
 
+  const handleOpenPersonalAgentHub = useCallback(() => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    selectSplitDetail<DetailRoutes, "PersonalAgentHub">(
+      stackNavigation,
+      splitRole,
+      "PersonalAgentHub",
+      {
+        environmentId: personalAgentEntry.environmentId,
+      },
+    );
+  }, [personalAgentBusy, personalAgentEntry, splitRole, stackNavigation]);
+
   const handleSelectPersonalAgentHistoryThread = useCallback(
     (session: EnvironmentThreadShell) => {
       selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
@@ -1864,6 +1876,26 @@ function ChatsContent() {
       });
     },
     [m, operateScopes, personalAgentEntry, splitRole, stackNavigation],
+  );
+
+  const handleArchivePersonalAgentHistoryThread = useCallback(
+    (session: EnvironmentThreadShell) => {
+      if (!personalAgentEntry || !(operateScopes.get(session.environmentId)?.canOperate ?? false)) {
+        return;
+      }
+      const isCurrentActive = personalAgentEntry.settings.threadId === session.id;
+      const nextSession = isCurrentActive
+        ? (personalAgentHistoryThreads.find((candidate) => candidate.id !== session.id) ?? null)
+        : null;
+      void Actions.archiveThreads([session]);
+      if (isCurrentActive && nextSession !== null) {
+        void runAtomCommand(appAtomRegistry, serverEnvironment.selectPersonalAgentThread, {
+          environmentId: nextSession.environmentId,
+          input: { threadId: nextSession.id },
+        });
+      }
+    },
+    [operateScopes, personalAgentEntry, personalAgentHistoryThreads],
   );
 
   return (
@@ -1920,7 +1952,9 @@ function ChatsContent() {
           sidebarPane={inSidebar}
           onOpen={handleOpenPersonalAgent}
           onNewConversation={handleRolloverPersonalAgent}
+          onOpenHub={handleOpenPersonalAgentHub}
           onSelectHistoryThread={handleSelectPersonalAgentHistoryThread}
+          onArchiveHistoryThread={handleArchivePersonalAgentHistoryThread}
         />
       ) : null}
       {hasAnyThreads ? (

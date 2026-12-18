@@ -313,6 +313,7 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
 import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
 import * as DirectPushService from "./push/DirectPushService.ts";
 import * as PhoneDeviceBridgeService from "./phoneDevice/PhoneDeviceBridgeService.ts";
@@ -3469,6 +3470,7 @@ const layerWsRpc = (
         const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
         const triage = yield* TriageService.TriageService;
         const personalAgent = yield* PersonalAgentService.PersonalAgentService;
+        const personalAgentHub = yield* PersonalAgentHubService.PersonalAgentHubService;
         const directPush = yield* DirectPushService.DirectPushService;
         const phoneDeviceBridge = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
         const hostResources = yield* HostResources.HostResources;
@@ -4366,6 +4368,25 @@ const layerWsRpc = (
           [WS_METHODS.personalAgentEnsure]: (input) => personalAgent.ensure(input),
           [WS_METHODS.personalAgentRollover]: (input) => personalAgent.rollover(input),
           [WS_METHODS.personalAgentSelectThread]: (input) => personalAgent.selectThread(input),
+          [WS_METHODS.personalAgentGetHubOverview]: (_input) => personalAgentHub.getHubOverview(),
+          [WS_METHODS.personalAgentUpdateSettings]: (input) =>
+            personalAgentHub.updateSettings(input.patch),
+          [WS_METHODS.personalAgentGetSoul]: (_input) => personalAgentHub.getSoul(),
+          [WS_METHODS.personalAgentSaveSoul]: (input) => personalAgentHub.saveSoul(input),
+          [WS_METHODS.personalAgentRestoreSoulBackup]: (_input) =>
+            personalAgentHub.restoreSoulBackup(),
+          [WS_METHODS.personalAgentGetMemory]: (_input) => personalAgentHub.getMemory(),
+          [WS_METHODS.personalAgentSaveMemoryDocument]: (input) =>
+            personalAgentHub.saveMemoryDocument(input),
+          [WS_METHODS.personalAgentUpsertMemoryEntry]: (input) =>
+            personalAgentHub.upsertMemoryEntry(input),
+          [WS_METHODS.personalAgentDeleteMemoryEntry]: (input) =>
+            personalAgentHub.deleteMemoryEntry(input),
+          [WS_METHODS.personalAgentDistillThreadToMemory]: (input) =>
+            personalAgentHub.distillThreadToMemory(input),
+          [WS_METHODS.personalAgentListFiles]: (input) => personalAgentHub.listFiles(input),
+          [WS_METHODS.personalAgentListThreadDeliverables]: (input) =>
+            personalAgentHub.listThreadDeliverables(input),
           [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
           [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
           [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),
@@ -4703,6 +4724,7 @@ const layerWsRpc = (
                 input.resource._tag === "native-app-icon" ||
                 input.resource._tag === "environment-theme-background" ||
                 input.resource._tag === "tool-output-image" ||
+                input.resource._tag === "personal-file" ||
                 input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
                 // A network path is served only from the thread's project, looked up below.
                 (input.resource._tag === "media-file" &&

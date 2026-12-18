@@ -22,7 +22,25 @@ import {
   PersonalAgentRolloverResult,
   PersonalAgentSelectThreadInput,
   PersonalAgentSelectThreadResult,
+  PersonalAgentSettings,
 } from "./personalAgent.ts";
+import {
+  PersonalAgentDeleteMemoryEntryInput,
+  PersonalAgentDistillThreadInput,
+  PersonalAgentDistillThreadResult,
+  PersonalAgentHubError,
+  PersonalAgentHubOverview,
+  PersonalAgentMemorySnapshot,
+  PersonalAgentSaveMemoryInput,
+  PersonalAgentSaveSoulInput,
+  PersonalAgentSoulDocument,
+  PersonalAgentUpdateSettingsInput,
+  PersonalAgentUpsertMemoryEntryInput,
+  PersonalFileListInput,
+  PersonalFileListResult,
+  PersonalThreadDeliverablesInput,
+  PersonalThreadDeliverablesResult,
+} from "./personalAgentHub.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -719,6 +737,18 @@ export const WS_METHODS = {
   personalAgentEnsure: "personalAgent.ensure",
   personalAgentRollover: "personalAgent.rollover",
   personalAgentSelectThread: "personalAgent.selectThread",
+  personalAgentGetHubOverview: "personalAgent.getHubOverview",
+  personalAgentUpdateSettings: "personalAgent.updateSettings",
+  personalAgentGetSoul: "personalAgent.getSoul",
+  personalAgentSaveSoul: "personalAgent.saveSoul",
+  personalAgentRestoreSoulBackup: "personalAgent.restoreSoulBackup",
+  personalAgentGetMemory: "personalAgent.getMemory",
+  personalAgentSaveMemoryDocument: "personalAgent.saveMemoryDocument",
+  personalAgentUpsertMemoryEntry: "personalAgent.upsertMemoryEntry",
+  personalAgentDeleteMemoryEntry: "personalAgent.deleteMemoryEntry",
+  personalAgentDistillThreadToMemory: "personalAgent.distillThreadToMemory",
+  personalAgentListFiles: "personalAgent.listFiles",
+  personalAgentListThreadDeliverables: "personalAgent.listThreadDeliverables",
   directPushRegisterDevice: "directPush.registerDevice",
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
@@ -1384,6 +1414,84 @@ const WsPersonalAgentSelectThreadRpc = Rpc.make(WS_METHODS.personalAgentSelectTh
   success: PersonalAgentSelectThreadResult,
   error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
 });
+
+const WsPersonalAgentGetHubOverviewRpc = Rpc.make(WS_METHODS.personalAgentGetHubOverview, {
+  payload: Schema.Struct({}),
+  success: PersonalAgentHubOverview,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUpdateSettingsRpc = Rpc.make(WS_METHODS.personalAgentUpdateSettings, {
+  payload: PersonalAgentUpdateSettingsInput,
+  success: PersonalAgentSettings,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetSoulRpc = Rpc.make(WS_METHODS.personalAgentGetSoul, {
+  payload: Schema.Struct({}),
+  success: PersonalAgentSoulDocument,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSaveSoulRpc = Rpc.make(WS_METHODS.personalAgentSaveSoul, {
+  payload: PersonalAgentSaveSoulInput,
+  success: PersonalAgentSoulDocument,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentRestoreSoulBackupRpc = Rpc.make(WS_METHODS.personalAgentRestoreSoulBackup, {
+  payload: Schema.Struct({}),
+  success: PersonalAgentSoulDocument,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetMemoryRpc = Rpc.make(WS_METHODS.personalAgentGetMemory, {
+  payload: Schema.Struct({}),
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSaveMemoryDocumentRpc = Rpc.make(WS_METHODS.personalAgentSaveMemoryDocument, {
+  payload: PersonalAgentSaveMemoryInput,
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUpsertMemoryEntryRpc = Rpc.make(WS_METHODS.personalAgentUpsertMemoryEntry, {
+  payload: PersonalAgentUpsertMemoryEntryInput,
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentDeleteMemoryEntryRpc = Rpc.make(WS_METHODS.personalAgentDeleteMemoryEntry, {
+  payload: PersonalAgentDeleteMemoryEntryInput,
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentDistillThreadToMemoryRpc = Rpc.make(
+  WS_METHODS.personalAgentDistillThreadToMemory,
+  {
+    payload: PersonalAgentDistillThreadInput,
+    success: PersonalAgentDistillThreadResult,
+    error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsPersonalAgentListFilesRpc = Rpc.make(WS_METHODS.personalAgentListFiles, {
+  payload: PersonalFileListInput,
+  success: PersonalFileListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListThreadDeliverablesRpc = Rpc.make(
+  WS_METHODS.personalAgentListThreadDeliverables,
+  {
+    payload: PersonalThreadDeliverablesInput,
+    success: PersonalThreadDeliverablesResult,
+    error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+  },
+);
 
 const WsDirectPushRegisterDeviceRpc = Rpc.make(WS_METHODS.directPushRegisterDevice, {
   payload: DirectPushDeviceRegistrationInput,
@@ -2939,6 +3047,18 @@ export const WsRpcGroup = RpcGroup.make(
   WsPersonalAgentEnsureRpc,
   WsPersonalAgentRolloverRpc,
   WsPersonalAgentSelectThreadRpc,
+  WsPersonalAgentGetHubOverviewRpc,
+  WsPersonalAgentUpdateSettingsRpc,
+  WsPersonalAgentGetSoulRpc,
+  WsPersonalAgentSaveSoulRpc,
+  WsPersonalAgentRestoreSoulBackupRpc,
+  WsPersonalAgentGetMemoryRpc,
+  WsPersonalAgentSaveMemoryDocumentRpc,
+  WsPersonalAgentUpsertMemoryEntryRpc,
+  WsPersonalAgentDeleteMemoryEntryRpc,
+  WsPersonalAgentDistillThreadToMemoryRpc,
+  WsPersonalAgentListFilesRpc,
+  WsPersonalAgentListThreadDeliverablesRpc,
   WsDirectPushRegisterDeviceRpc,
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,

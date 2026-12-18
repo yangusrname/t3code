@@ -3838,6 +3838,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
 
+  const handleArchivePersonalAgentHistoryThread = async (session: EnvironmentThreadShell) => {
+    if (!personalAgentEntry || !canOperatePersonalAgent || personalAgentBusy) return;
+    const isCurrentActive = personalAgentEntry.settings.threadId === session.id;
+    const isViewingSession = routeRowThreadKey === threadShellKey(session);
+    const nextSession =
+      personalAgentHistoryThreads.find((candidate) => candidate.id !== session.id) ?? null;
+    if (isViewingSession && nextSession !== null) {
+      await navigateToThread(scopeThreadRef(nextSession.environmentId, nextSession.id));
+    }
+    const archiveResult = await archiveThread(scopeThreadRef(session.environmentId, session.id));
+    if (archiveResult._tag !== "Success") {
+      return;
+    }
+    if (isCurrentActive && nextSession !== null) {
+      await selectPersonalAgentThread({
+        environmentId: nextSession.environmentId,
+        input: { threadId: nextSession.id },
+      });
+    }
+  };
+
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
@@ -3921,9 +3942,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     : null
                 }
                 onOpen={() => void handleOpenPersonalAgent()}
+                onOpenHub={() => {
+                  if (isMobile) setOpenMobile(false);
+                  void router.navigate({
+                    to: "/personal-agent",
+                    search: { env: personalAgentEntry.environmentId },
+                  });
+                }}
                 onNewConversation={() => void handleRolloverPersonalAgent()}
                 onSelectHistoryThread={(session) =>
                   void handleSelectPersonalAgentHistoryThread(session)
+                }
+                onArchiveHistoryThread={(session) =>
+                  void handleArchivePersonalAgentHistoryThread(session)
                 }
               />
             ) : null}

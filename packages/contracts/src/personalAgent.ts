@@ -43,6 +43,11 @@ export function hasEnabledHermesProvider(
   return false;
 }
 
+export const DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS = ["~", "/tmp", "/data"] as const;
+
+export const PersonalAgentCronBackend = Schema.Literals(["hermes", "t3"]);
+export type PersonalAgentCronBackend = typeof PersonalAgentCronBackend.Type;
+
 export const PersonalAgentSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   displayName: TrimmedString.check(Schema.isMaxLength(64)).pipe(
@@ -58,6 +63,13 @@ export const PersonalAgentSettings = Schema.Struct({
   threadId: Schema.NullOr(ThreadId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   workspacePath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   keepAlive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  allowedFileRoots: Schema.Array(TrimmedString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([...DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS])),
+  ),
+  quietPushWhileActive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  defaultCronBackend: PersonalAgentCronBackend.pipe(
+    Schema.withDecodingDefault(Effect.succeed("hermes")),
+  ),
 });
 export type PersonalAgentSettings = typeof PersonalAgentSettings.Type;
 
@@ -70,6 +82,9 @@ export const PersonalAgentSettingsPatch = Schema.Struct({
   threadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
   workspacePath: Schema.optionalKey(TrimmedString),
   keepAlive: Schema.optionalKey(Schema.Boolean),
+  allowedFileRoots: Schema.optionalKey(Schema.Array(TrimmedString)),
+  quietPushWhileActive: Schema.optionalKey(Schema.Boolean),
+  defaultCronBackend: Schema.optionalKey(PersonalAgentCronBackend),
 });
 export type PersonalAgentSettingsPatch = typeof PersonalAgentSettingsPatch.Type;
 

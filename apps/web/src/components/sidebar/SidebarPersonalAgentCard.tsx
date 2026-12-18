@@ -1,7 +1,16 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  threadRuntimeCanArchive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import { threadHasUnseenCompletion } from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId, PersonalAgentSettings } from "@t3tools/contracts";
-import { ChevronDownIcon, HistoryIcon, PlusIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ChevronDownIcon,
+  HistoryIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { useGT, useMessages } from "gt-react";
 
@@ -21,8 +30,10 @@ interface SidebarPersonalAgentCardProps {
   readonly canOperate: boolean;
   readonly environmentLabel: string | null;
   readonly onOpen: () => void;
+  readonly onOpenHub?: () => void;
   readonly onNewConversation: () => void;
   readonly onSelectHistoryThread: (thread: EnvironmentThreadShell) => void;
+  readonly onArchiveHistoryThread: (thread: EnvironmentThreadShell) => void;
 }
 
 function formatCompactSessionTime(iso: string): string {
@@ -49,8 +60,10 @@ export function SidebarPersonalAgentCard({
   canOperate,
   environmentLabel,
   onOpen,
+  onOpenHub,
   onNewConversation,
   onSelectHistoryThread,
+  onArchiveHistoryThread,
 }: SidebarPersonalAgentCardProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -181,28 +194,52 @@ export function SidebarPersonalAgentCard({
             />
           </button>
 
-          {canOperate ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    aria-label={gt`Start a fresh personal agent round`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onNewConversation();
-                    }}
-                    className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
-                  />
-                }
-              >
-                <PlusIcon aria-hidden className="size-3.5" />
-                <span>{gt`New`}</span>
-              </TooltipTrigger>
-              <TooltipPopup side="right">{gt`Start a fresh personal agent round`}</TooltipPopup>
-            </Tooltip>
-          ) : null}
+          <div className="flex shrink-0 items-center gap-0.5">
+            {onOpenHub ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      aria-label={gt`Open Personal Agent Hub`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onOpenHub();
+                      }}
+                      className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                    />
+                  }
+                >
+                  <SlidersHorizontalIcon aria-hidden className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipPopup side="right">{gt`Open Personal Agent Hub`}</TooltipPopup>
+              </Tooltip>
+            ) : null}
+
+            {canOperate ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      aria-label={gt`Start a fresh personal agent round`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onNewConversation();
+                      }}
+                      className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                    />
+                  }
+                >
+                  <PlusIcon aria-hidden className="size-3.5" />
+                  <span>{gt`New`}</span>
+                </TooltipTrigger>
+                <TooltipPopup side="right">{gt`Start a fresh personal agent round`}</TooltipPopup>
+              </Tooltip>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -232,15 +269,18 @@ export function SidebarPersonalAgentCard({
                       : "bg-sidebar-muted-foreground/35";
                 const sessionTitle = session.title.trim() || displayName;
                 const timeLabel = formatCompactSessionTime(session.updatedAt);
+                const canArchiveSession = canOperate && threadRuntimeCanArchive(session.runtime);
 
                 return (
-                  <li key={sessionKey}>
+                  <li key={sessionKey} className="group/session relative flex items-center">
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => onSelectHistoryThread(session)}
                       className={cn(
-                        "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
+                        "flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 pr-2 pl-2 text-left text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50",
+                        canArchiveSession &&
+                          "group-hover/session:pr-8 group-focus-within/session:pr-8",
                         isSelectedRoute
                           ? "bg-sidebar-row-active font-medium text-sidebar-foreground"
                           : "text-sidebar-foreground/85 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
@@ -252,11 +292,38 @@ export function SidebarPersonalAgentCard({
                       />
                       <span className="min-w-0 flex-1 truncate">{sessionTitle}</span>
                       {timeLabel ? (
-                        <span className="shrink-0 text-2xs text-sidebar-muted-foreground">
+                        <span
+                          className={cn(
+                            "shrink-0 text-2xs text-sidebar-muted-foreground",
+                            canArchiveSession &&
+                              "group-hover/session:hidden group-focus-within/session:hidden",
+                          )}
+                        >
                           {timeLabel}
                         </span>
                       ) : null}
                     </button>
+                    {canArchiveSession ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              aria-label={gt`Archive thread`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onArchiveHistoryThread(session);
+                              }}
+                              className="absolute right-1 flex size-6 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground opacity-0 transition-opacity group-hover/session:opacity-100 hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                            />
+                          }
+                        >
+                          <ArchiveIcon aria-hidden className="size-3.5" />
+                        </TooltipTrigger>
+                        <TooltipPopup side="right">{gt`Archive thread`}</TooltipPopup>
+                      </Tooltip>
+                    ) : null}
                   </li>
                 );
               })}
