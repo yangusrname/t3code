@@ -1515,6 +1515,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.personalAgentRollover,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    selectPersonalAgentThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:select-personal-agent-thread",
+      tag: WS_METHODS.personalAgentSelectThread,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:direct-push-register",
       tag: WS_METHODS.directPushRegisterDevice,

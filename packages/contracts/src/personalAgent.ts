@@ -105,6 +105,18 @@ export const PersonalAgentRolloverResult = Schema.Struct({
 });
 export type PersonalAgentRolloverResult = typeof PersonalAgentRolloverResult.Type;
 
+export const PersonalAgentSelectThreadInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type PersonalAgentSelectThreadInput = typeof PersonalAgentSelectThreadInput.Type;
+
+export const PersonalAgentSelectThreadResult = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  providerInstanceId: ProviderInstanceId,
+});
+export type PersonalAgentSelectThreadResult = typeof PersonalAgentSelectThreadResult.Type;
+
 export class PersonalAgentError extends Schema.TaggedError<PersonalAgentError>()(
   "PersonalAgentError",
   {
@@ -112,6 +124,7 @@ export class PersonalAgentError extends Schema.TaggedError<PersonalAgentError>()
       "resolve_provider",
       "resolve_project",
       "create_thread",
+      "select_thread",
       "archive_thread",
       "save_settings",
     ]),

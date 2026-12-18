@@ -3,31 +3,48 @@ import { threadHasUnseenCompletion } from "@t3tools/client-runtime/state/thread-
 import type { PersonalAgentSettings } from "@t3tools/contracts";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg } from "gt-i18n";
-import { Text, View } from "nitro-ui-renderer";
+import { useState } from "react";
+import { Image, ScrollView, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import hermesLogo from "./hermes.png";
 
 export interface PersonalAgentCardProps {
   readonly settings: PersonalAgentSettings;
   readonly thread: EnvironmentThreadShell | null;
+  readonly historyThreads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly selectedThreadKey: string | null;
   readonly isActive: boolean;
   readonly isBusy: boolean;
   readonly canOperate: boolean;
   readonly sidebarPane?: boolean;
   readonly onOpen: () => void;
-  readonly onRollover: () => void;
+  readonly onNewConversation: () => void;
+  readonly onSelectHistoryThread: (thread: EnvironmentThreadShell) => void;
 }
 
 export function PersonalAgentCard(props: PersonalAgentCardProps) {
   const theme = useTheme();
   const m = useMessages();
-  const { settings, thread, isActive, isBusy, canOperate, onOpen, onRollover } = props;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const {
+    settings,
+    thread,
+    historyThreads,
+    selectedThreadKey,
+    isActive,
+    isBusy,
+    canOperate,
+    onOpen,
+    onNewConversation,
+    onSelectHistoryThread,
+  } = props;
 
   const displayName = settings.displayName.trim() || "Hermes";
-  const isConfigured = settings.enabled && thread !== null;
+  const isConfigured = settings.enabled && (thread !== null || historyThreads.length > 0);
   const needsAttention =
     thread !== null &&
     (thread.hasPendingApprovals ||
@@ -41,6 +58,9 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
       thread.runtime?.status === "waiting" ||
       thread.runtime?.status === "preparing");
   const isUnread = thread !== null && threadHasUnseenCompletion(thread);
+  const activeThreadTitle = thread?.title.trim() ?? "";
+  const hasDistinctTitle =
+    activeThreadTitle.length > 0 && activeThreadTitle.toLowerCase() !== displayName.toLowerCase();
 
   const statusColor = isBusy
     ? theme.working
@@ -64,21 +84,22 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
             ? m(msg("Online"))
             : m(msg("Set up"));
 
-  const subtitle =
-    settings.subtitle.trim() ||
-    (isConfigured
-      ? m(msg("Personal agent · Always on"))
-      : m(msg("Tap to attach your personal Hermes agent")));
+  const subtitle = hasDistinctTitle
+    ? activeThreadTitle
+    : settings.subtitle.trim() ||
+      (isConfigured
+        ? m(msg("Personal agent · Always on"))
+        : m(msg("Tap to attach your personal Hermes agent")));
 
   const borderColor = isActive
-    ? themeColorWithAlpha(theme.foreground, 0.28)
+    ? themeColorWithAlpha(theme.foreground, 0.32)
     : props.sidebarPane === true
       ? theme.drawerBorder
       : theme.border;
   const backgroundColor = isActive
     ? theme.cardAlt
     : props.sidebarPane === true
-      ? themeColorWithAlpha(theme.card, 0.72)
+      ? themeColorWithAlpha(theme.card, 0.82)
       : theme.card;
 
   return (
@@ -86,40 +107,38 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
       layout={{
         paddingLeft: props.sidebarPane === true ? 12 : 16,
         paddingRight: props.sidebarPane === true ? 12 : 16,
-        paddingTop: 8,
-        paddingBottom: 6,
+        paddingTop: 10,
+        paddingBottom: 8,
       }}
     >
       <View
         layout={{
-          flexDirection: "row",
-          alignItems: "center",
           borderWidth: 1,
+          overflow: "hidden",
         }}
         style={{
           background: backgroundColor,
           borderColor,
-          cornerRadius: 14,
+          cornerRadius: 16,
         }}
       >
         <Pressable
           onPress={onOpen}
           disabled={isBusy || (!isConfigured && !canOperate)}
           layout={{
-            flex: 1,
             flexDirection: "row",
             alignItems: "center",
             gap: 12,
-            paddingLeft: 12,
-            paddingRight: isConfigured && canOperate ? 6 : 12,
-            paddingTop: 11,
-            paddingBottom: 11,
+            paddingLeft: 14,
+            paddingRight: 14,
+            paddingTop: 15,
+            paddingBottom: 15,
           }}
         >
           <View
             layout={{
-              width: 38,
-              height: 38,
+              width: 46,
+              height: 46,
               borderWidth: 1,
               alignItems: "center",
               justifyContent: "center",
@@ -127,31 +146,35 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
             style={{
               background: theme.screen,
               borderColor: theme.borderSubtle,
-              cornerRadius: 10,
+              cornerRadius: 12,
             }}
           >
-            <Icon name="sparkles" size={18} color={theme.foreground} />
+            <Image
+              image={hermesLogo}
+              layout={{ width: 42, height: 42 }}
+              style={{ cornerRadius: 10 }}
+            />
             <View
               layout={{
                 position: "absolute",
                 right: -2,
                 bottom: -2,
-                width: 10,
-                height: 10,
+                width: 12,
+                height: 12,
                 borderWidth: 2,
               }}
               style={{
                 background: statusColor,
                 borderColor: backgroundColor,
-                cornerRadius: 5,
+                cornerRadius: 6,
               }}
             />
           </View>
 
-          <View layout={{ flex: 1, gap: 3 }}>
+          <View layout={{ flex: 1, gap: 4 }}>
             <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Text
-                fontSize={15}
+                fontSize={16}
                 fontWeight="semibold"
                 color={theme.foreground}
                 numberOfLines={1}
@@ -167,7 +190,7 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
                   paddingBottom: 2,
                 }}
                 style={{
-                  background: themeColorWithAlpha(statusColor, 0.14),
+                  background: themeColorWithAlpha(statusColor, 0.16),
                   cornerRadius: 999,
                 }}
               >
@@ -176,29 +199,136 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
                 </Text>
               </View>
             </View>
-            <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+            <Text fontSize={13} color={theme.muted} numberOfLines={1}>
               {subtitle}
             </Text>
           </View>
         </Pressable>
 
-        {isConfigured && canOperate ? (
-          <Pressable
-            onPress={onRollover}
-            disabled={isBusy}
-            layout={{
-              width: 36,
-              height: 36,
-              marginRight: 6,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-            style={{
-              cornerRadius: 10,
-            }}
-          >
-            <Icon name="arrow.clockwise" size={15} color={theme.muted} />
-          </Pressable>
+        {isConfigured ? (
+          <>
+            <View layout={{ height: 1 }} style={{ background: theme.borderSubtle }} />
+            <View
+              layout={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingLeft: 10,
+                paddingRight: 10,
+                paddingTop: 6,
+                paddingBottom: 6,
+              }}
+              style={{
+                background: themeColorWithAlpha(theme.screen, 0.35),
+              }}
+            >
+              <Pressable
+                onPress={() => setHistoryOpen((open) => !open)}
+                layout={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingLeft: 6,
+                  paddingRight: 8,
+                  paddingTop: 4,
+                  paddingBottom: 4,
+                }}
+                style={{ cornerRadius: 8 }}
+              >
+                <Icon name="clock" size={14} color={theme.muted} />
+                <Text fontSize={12} fontWeight="medium" color={theme.muted}>
+                  {`${m(msg("Sessions"))} (${historyThreads.length})`}
+                </Text>
+                <Icon
+                  name={historyOpen ? "chevron.up" : "chevron.down"}
+                  size={12}
+                  color={theme.muted}
+                />
+              </Pressable>
+
+              {canOperate ? (
+                <Pressable
+                  onPress={onNewConversation}
+                  disabled={isBusy}
+                  layout={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    paddingLeft: 8,
+                    paddingRight: 8,
+                    paddingTop: 4,
+                    paddingBottom: 4,
+                  }}
+                  style={{ cornerRadius: 8 }}
+                >
+                  <Icon name="plus" size={14} color={theme.foreground} />
+                  <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+                    {m(msg("New"))}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </>
+        ) : null}
+
+        {isConfigured && historyOpen ? (
+          <>
+            <View layout={{ height: 1 }} style={{ background: theme.borderSubtle }} />
+            <ScrollView
+              layout={{ maxHeight: 200 }}
+              style={{
+                background: themeColorWithAlpha(theme.screen, 0.25),
+              }}
+            >
+              <View layout={{ padding: 6, gap: 2 }}>
+                {historyThreads.map((session) => {
+                  const sessionKey = `${session.environmentId}:${session.id}`;
+                  const selected = selectedThreadKey === sessionKey;
+                  const sessionTitle = session.title.trim() || displayName;
+                  return (
+                    <Pressable
+                      key={sessionKey}
+                      disabled={isBusy}
+                      onPress={() => onSelectHistoryThread(session)}
+                      layout={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        paddingLeft: 10,
+                        paddingRight: 10,
+                        paddingTop: 8,
+                        paddingBottom: 8,
+                      }}
+                      style={{
+                        cornerRadius: 8,
+                        background: selected ? theme.cardAlt : "transparent",
+                      }}
+                    >
+                      <View
+                        layout={{ width: 6, height: 6 }}
+                        style={{
+                          cornerRadius: 3,
+                          background:
+                            thread?.id === session.id
+                              ? theme.online
+                              : themeColorWithAlpha(theme.muted, 0.45),
+                        }}
+                      />
+                      <Text
+                        fontSize={13}
+                        fontWeight={selected ? "semibold" : "regular"}
+                        color={theme.foreground}
+                        numberOfLines={1}
+                        layout={{ flex: 1 }}
+                      >
+                        {sessionTitle}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </>
         ) : null}
       </View>
     </View>

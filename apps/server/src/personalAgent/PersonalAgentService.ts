@@ -8,6 +8,8 @@ import {
   PersonalAgentError,
   type PersonalAgentRolloverInput,
   type PersonalAgentRolloverResult,
+  type PersonalAgentSelectThreadInput,
+  type PersonalAgentSelectThreadResult,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -42,6 +44,9 @@ export class PersonalAgentService extends Context.Service<
     readonly rollover: (
       input: PersonalAgentRolloverInput,
     ) => Effect.Effect<PersonalAgentRolloverResult, PersonalAgentError>;
+    readonly selectThread: (
+      input: PersonalAgentSelectThreadInput,
+    ) => Effect.Effect<PersonalAgentSelectThreadResult, PersonalAgentError>;
   }
 >()("t3/personalAgent/PersonalAgentService") {}
 
@@ -52,7 +57,7 @@ function defaultModelForInstance(
   const configured = settings.providerInstances[instanceId];
   const driver = configured?.driver;
   if (driver === ACP_REGISTRY_DRIVER) {
-    return { instanceId, model: "Default" };
+    return { instanceId, model: "default" };
   }
   if (driver !== undefined) {
     const fallbackModel = DEFAULT_MODEL_BY_PROVIDER[driver];
@@ -63,12 +68,12 @@ function defaultModelForInstance(
   const codexDriver = ProviderDriverKind.make("codex");
   const claudeDriver = ProviderDriverKind.make("claudeAgent");
   if (instanceId === ProviderInstanceId.make("claudeAgent")) {
-    return { instanceId, model: DEFAULT_MODEL_BY_PROVIDER[claudeDriver] ?? "Default" };
+    return { instanceId, model: DEFAULT_MODEL_BY_PROVIDER[claudeDriver] ?? "default" };
   }
   if (instanceId === ProviderInstanceId.make("codex")) {
-    return { instanceId, model: DEFAULT_MODEL_BY_PROVIDER[codexDriver] ?? "Default" };
+    return { instanceId, model: DEFAULT_MODEL_BY_PROVIDER[codexDriver] ?? "default" };
   }
-  return { instanceId, model: "Default" };
+  return { instanceId, model: "default" };
 }
 
 const make = Effect.gen(function* () {
@@ -274,7 +279,7 @@ const make = Effect.gen(function* () {
           threadId,
           projectId: input.projectId,
           title: input.displayName,
-          titleRenamed: true,
+          titleRenamed: false,
           modelSelection,
           runtimeMode: input.settings.defaultRuntimeMode,
           interactionMode: "default",
@@ -305,6 +310,30 @@ const make = Effect.gen(function* () {
         .pipe(Effect.ignore);
 
       return threadId;
+    },
+  );
+
+  const repairThreadModelIfNeeded = Effect.fn("PersonalAgentService.repairThreadModelIfNeeded")(
+    function* (settings: ServerSettings, threadId: ThreadId, currentSelection: ModelSelection) {
+      const configured = settings.providerInstances[currentSelection.instanceId];
+      const isAcpRegistry =
+        configured?.driver === ACP_REGISTRY_DRIVER ||
+        currentSelection.instanceId === HERMES_ACP_INSTANCE_ID;
+      if (!isAcpRegistry || currentSelection.model !== "Default") {
+        return;
+      }
+      const uuid = yield* random.uuidV4();
+      yield* threads
+        .dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`personal-agent:model-repair:${uuid}`),
+          threadId,
+          modelSelection: {
+            ...currentSelection,
+            model: "default",
+          },
+        })
+        .pipe(Effect.ignore);
     },
   );
 
@@ -348,6 +377,11 @@ const make = Effect.gen(function* () {
         ? existingSnapshot.value.projection.thread
         : null;
       if (existingThread !== null && existingThread.archivedAt === null) {
+        yield* repairThreadModelIfNeeded(
+          resolvedProvider.settings,
+          existingThreadId,
+          existingThread.modelSelection,
+        );
         if (existingThread.autoSettleDisabledAt == null) {
           const uuid = yield* random.uuidV4();
           yield* threads
@@ -439,6 +473,30 @@ const make = Effect.gen(function* () {
     const resolvedProvider = yield* resolveProvider(settings, undefined, true);
     const projectId = yield* resolveProject(resolvedProvider.settings, undefined, displayName);
 
+    if (previousThreadId !== null && input.archivePrevious !== true) {
+      const existingSnapshot = yield* threads
+        .getThreadSnapshot(previousThreadId)
+        .pipe(Effect.option);
+      if (
+        Option.isSome(existingSnapshot) &&
+        existingSnapshot.value.projection.thread.archivedAt === null &&
+        existingSnapshot.value.projection.thread.deletedAt === null &&
+        existingSnapshot.value.projection.runs.length === 0
+      ) {
+        yield* repairThreadModelIfNeeded(
+          resolvedProvider.settings,
+          previousThreadId,
+          existingSnapshot.value.projection.thread.modelSelection,
+        );
+        return {
+          threadId: previousThreadId,
+          previousThreadId,
+          projectId: existingSnapshot.value.projection.thread.projectId,
+          providerInstanceId: resolvedProvider.providerInstanceId,
+        };
+      }
+    }
+
     const newThreadId = yield* createPersonalThread({
       settings: resolvedProvider.settings,
       projectId,
@@ -467,7 +525,7 @@ const make = Effect.gen(function* () {
         ),
       );
 
-    if (previousThreadId !== null && input.archivePrevious !== false) {
+    if (previousThreadId !== null && input.archivePrevious === true) {
       const uuid = yield* random.uuidV4();
       yield* threads
         .dispatch({
@@ -486,9 +544,88 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const selectThread: PersonalAgentService["Service"]["selectThread"] = Effect.fn(
+    "PersonalAgentService.selectThread",
+  )(function* (input) {
+    const settings = yield* readSettings;
+    const snapshot = yield* threads.getThreadSnapshot(input.threadId).pipe(Effect.option);
+    if (Option.isNone(snapshot) || snapshot.value.projection.thread.deletedAt !== null) {
+      return yield* new PersonalAgentError({
+        operation: "select_thread",
+        detail: `Personal agent thread '${input.threadId}' was not found.`,
+      });
+    }
+    const thread = snapshot.value.projection.thread;
+    if (thread.archivedAt !== null) {
+      const uuid = yield* random.uuidV4();
+      yield* threads
+        .dispatch({
+          type: "thread.unarchive",
+          commandId: CommandId.make(`personal-agent:thread:unarchive:${uuid}`),
+          threadId: input.threadId,
+        })
+        .pipe(Effect.ignore);
+    }
+    if (thread.autoSettleDisabledAt == null) {
+      const uuid = yield* random.uuidV4();
+      yield* threads
+        .dispatch({
+          type: "thread.auto-settle.set",
+          commandId: CommandId.make(`personal-agent:auto-settle:${uuid}`),
+          threadId: input.threadId,
+          enabled: false,
+        })
+        .pipe(Effect.ignore);
+    }
+    yield* repairThreadModelIfNeeded(settings, input.threadId, thread.modelSelection);
+
+    const resolvedProvider = yield* resolveProvider(
+      settings,
+      settings.personalAgent.providerInstanceId ?? undefined,
+      true,
+    );
+    yield* settingsService
+      .updateSettings({
+        personalAgent: {
+          enabled: true,
+          providerInstanceId: resolvedProvider.providerInstanceId,
+          projectId: thread.projectId,
+          threadId: input.threadId,
+        },
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new PersonalAgentError({
+              operation: "save_settings",
+              detail: "Failed to switch active personal agent thread.",
+              cause,
+            }),
+        ),
+      );
+
+    return {
+      threadId: input.threadId,
+      projectId: thread.projectId,
+      providerInstanceId: resolvedProvider.providerInstanceId,
+    };
+  });
+
   const bootstrapLocalHermes: PersonalAgentService["Service"]["bootstrapLocalHermes"] = Effect.gen(
     function* () {
       const settings = yield* settingsService.getSettings;
+      if (settings.personalAgent.threadId !== null) {
+        const snapshot = yield* threads
+          .getThreadSnapshot(settings.personalAgent.threadId)
+          .pipe(Effect.option);
+        if (Option.isSome(snapshot)) {
+          yield* repairThreadModelIfNeeded(
+            settings,
+            settings.personalAgent.threadId,
+            snapshot.value.projection.thread.modelSelection,
+          );
+        }
+      }
       if (
         settings.providerInstances[HERMES_ACP_INSTANCE_ID] !== undefined ||
         Object.values(settings.providerInstances).some((instance) =>
@@ -535,7 +672,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return PersonalAgentService.of({ bootstrapLocalHermes, ensure, rollover });
+  return PersonalAgentService.of({ bootstrapLocalHermes, ensure, rollover, selectThread });
 });
 
 export const layer = Layer.effect(PersonalAgentService, make);

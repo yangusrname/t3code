@@ -659,23 +659,53 @@ function ChatsContent() {
     personalAgentEntry?.settings.enabled && personalAgentEntry.settings.threadId !== null
       ? `${personalAgentEntry.environmentId}:${personalAgentEntry.settings.threadId}`
       : null;
+  const personalAgentHistoryThreads = useMemo(() => {
+    if (!personalAgentEntry?.settings.enabled) return [];
+    const targetProjectId = personalAgentEntry.settings.projectId;
+    const targetThreadId = personalAgentEntry.settings.threadId;
+    const matches = allThreads.filter(
+      (thread) =>
+        thread.environmentId === personalAgentEntry.environmentId &&
+        ((targetProjectId !== null && thread.projectId === targetProjectId) ||
+          (targetThreadId !== null && thread.id === targetThreadId)),
+    );
+    return matches.toSorted((left, right) => {
+      const rightTime = Date.parse(right.updatedAt);
+      const leftTime = Date.parse(left.updatedAt);
+      if (Number.isFinite(rightTime) && Number.isFinite(leftTime) && rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      return right.updatedAt.localeCompare(left.updatedAt);
+    });
+  }, [allThreads, personalAgentEntry]);
   const personalAgentThread = useMemo(
     () =>
-      personalAgentThreadKey === null
+      (personalAgentThreadKey === null
         ? null
-        : (allThreads.find(
+        : (personalAgentHistoryThreads.find(
             (thread) => `${thread.environmentId}:${thread.id}` === personalAgentThreadKey,
-          ) ?? null),
-    [allThreads, personalAgentThreadKey],
+          ) ?? null)) ??
+      personalAgentHistoryThreads[0] ??
+      null,
+    [personalAgentHistoryThreads, personalAgentThreadKey],
   );
+  const personalAgentThreadKeys = useMemo(() => {
+    const keys = new Set<string>(
+      personalAgentHistoryThreads.map((thread) => `${thread.environmentId}:${thread.id}`),
+    );
+    if (personalAgentThreadKey !== null) {
+      keys.add(personalAgentThreadKey);
+    }
+    return keys;
+  }, [personalAgentHistoryThreads, personalAgentThreadKey]);
   const threads = useMemo(
     () =>
-      personalAgentThreadKey === null || searching
+      personalAgentThreadKeys.size === 0 || searching
         ? allThreads
         : allThreads.filter(
-            (thread) => `${thread.environmentId}:${thread.id}` !== personalAgentThreadKey,
+            (thread) => !personalAgentThreadKeys.has(`${thread.environmentId}:${thread.id}`),
           ),
-    [allThreads, personalAgentThreadKey, searching],
+    [allThreads, personalAgentThreadKeys, searching],
   );
   const allPendingTasks = useAtomValueWhileVisible(pendingTasksAtom, focused);
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
@@ -1797,7 +1827,7 @@ function ChatsContent() {
     setPersonalAgentBusy(true);
     void runAtomCommand(appAtomRegistry, serverEnvironment.rolloverPersonalAgent, {
       environmentId: personalAgentEntry.environmentId,
-      input: { archivePrevious: true },
+      input: { archivePrevious: false },
     }).then((result) => {
       setPersonalAgentBusy(false);
       if (result._tag !== "Success") return;
@@ -1809,6 +1839,32 @@ function ChatsContent() {
       });
     });
   }, [m, personalAgentBusy, personalAgentEntry, splitRole, stackNavigation]);
+
+  const handleSelectPersonalAgentHistoryThread = useCallback(
+    (session: EnvironmentThreadShell) => {
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: session.environmentId,
+        threadId: session.id,
+        title:
+          session.title.trim() ||
+          personalAgentEntry?.settings.displayName.trim() ||
+          m(msg("Personal Agent")),
+        subtitle: "",
+      });
+      if (
+        !personalAgentEntry ||
+        personalAgentEntry.settings.threadId === session.id ||
+        !(operateScopes.get(session.environmentId)?.canOperate ?? false)
+      ) {
+        return;
+      }
+      void runAtomCommand(appAtomRegistry, serverEnvironment.selectPersonalAgentThread, {
+        environmentId: session.environmentId,
+        input: { threadId: session.id },
+      });
+    },
+    [m, operateScopes, personalAgentEntry, splitRole, stackNavigation],
+  );
 
   return (
     <View layout={{ flex: 1 }} style={{ background: inSidebar ? theme.drawer : theme.screen }}>
@@ -1856,12 +1912,15 @@ function ChatsContent() {
         <PersonalAgentCard
           settings={personalAgentEntry.settings}
           thread={personalAgentThread}
-          isActive={personalAgentThreadKey !== null && selectedThreadKey === personalAgentThreadKey}
+          historyThreads={personalAgentHistoryThreads}
+          selectedThreadKey={selectedThreadKey}
+          isActive={selectedThreadKey !== null && personalAgentThreadKeys.has(selectedThreadKey)}
           isBusy={personalAgentBusy}
           canOperate={operateScopes.get(personalAgentEntry.environmentId)?.canOperate ?? false}
           sidebarPane={inSidebar}
           onOpen={handleOpenPersonalAgent}
-          onRollover={handleRolloverPersonalAgent}
+          onNewConversation={handleRolloverPersonalAgent}
+          onSelectHistoryThread={handleSelectPersonalAgentHistoryThread}
         />
       ) : null}
       {hasAnyThreads ? (

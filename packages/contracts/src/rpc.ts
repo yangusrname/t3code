@@ -20,6 +20,8 @@ import {
   PersonalAgentError,
   PersonalAgentRolloverInput,
   PersonalAgentRolloverResult,
+  PersonalAgentSelectThreadInput,
+  PersonalAgentSelectThreadResult,
 } from "./personalAgent.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -716,6 +718,7 @@ export const WS_METHODS = {
   serverPrepareTriage: "server.prepareTriage",
   personalAgentEnsure: "personalAgent.ensure",
   personalAgentRollover: "personalAgent.rollover",
+  personalAgentSelectThread: "personalAgent.selectThread",
   directPushRegisterDevice: "directPush.registerDevice",
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
@@ -1373,6 +1376,12 @@ const WsPersonalAgentEnsureRpc = Rpc.make(WS_METHODS.personalAgentEnsure, {
 const WsPersonalAgentRolloverRpc = Rpc.make(WS_METHODS.personalAgentRollover, {
   payload: PersonalAgentRolloverInput,
   success: PersonalAgentRolloverResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSelectThreadRpc = Rpc.make(WS_METHODS.personalAgentSelectThread, {
+  payload: PersonalAgentSelectThreadInput,
+  success: PersonalAgentSelectThreadResult,
   error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
 });
 
@@ -2929,6 +2938,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsPersonalAgentEnsureRpc,
   WsPersonalAgentRolloverRpc,
+  WsPersonalAgentSelectThreadRpc,
   WsDirectPushRegisterDeviceRpc,
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,

@@ -1049,6 +1049,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rolloverPersonalAgent = useAtomCommand(serverEnvironment.rolloverPersonalAgent, {
     reportFailure: false,
   });
+  const selectPersonalAgentThread = useAtomCommand(serverEnvironment.selectPersonalAgentThread, {
+    reportFailure: false,
+  });
   const [personalAgentBusy, setPersonalAgentBusy] = useState(false);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
@@ -1260,15 +1263,44 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           scopeThreadRef(personalAgentEntry.environmentId, personalAgentEntry.settings.threadId),
         )
       : null;
+  const personalAgentHistoryThreads = (() => {
+    if (!personalAgentEntry?.settings.enabled) return [];
+    const targetProjectId = personalAgentEntry.settings.projectId;
+    const targetThreadId = personalAgentEntry.settings.threadId;
+    const matches = threads.filter(
+      (thread) =>
+        thread.environmentId === personalAgentEntry.environmentId &&
+        ((targetProjectId !== null && thread.projectId === targetProjectId) ||
+          (targetThreadId !== null && thread.id === targetThreadId)),
+    );
+    return matches.toSorted((left, right) => {
+      const rightTime = Date.parse(right.updatedAt);
+      const leftTime = Date.parse(left.updatedAt);
+      if (Number.isFinite(rightTime) && Number.isFinite(leftTime) && rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      return right.updatedAt.localeCompare(left.updatedAt);
+    });
+  })();
   const personalAgentThread =
-    personalAgentThreadKey === null
+    (personalAgentThreadKey === null
       ? null
-      : (threads.find((thread) => threadShellKey(thread) === personalAgentThreadKey) ?? null);
+      : (personalAgentHistoryThreads.find(
+          (thread) => threadShellKey(thread) === personalAgentThreadKey,
+        ) ?? null)) ??
+    personalAgentHistoryThreads[0] ??
+    null;
+  const personalAgentThreadKeys = new Set<string>(
+    personalAgentHistoryThreads.map((thread) => threadShellKey(thread)),
+  );
+  if (personalAgentThreadKey !== null) {
+    personalAgentThreadKeys.add(personalAgentThreadKey);
+  }
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const baseListedThreads =
-    personalAgentThreadKey === null || isSearchingThreads
+    personalAgentThreadKeys.size === 0 || isSearchingThreads
       ? threads
-      : threads.filter((thread) => threadShellKey(thread) !== personalAgentThreadKey);
+      : threads.filter((thread) => !personalAgentThreadKeys.has(threadShellKey(thread)));
   const listedThreads =
     promotingDraftThreadKeys.length === 0
       ? baseListedThreads
@@ -3769,7 +3801,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setPersonalAgentBusy(true);
     const result = await rolloverPersonalAgent({
       environmentId: personalAgentEntry.environmentId,
-      input: { archivePrevious: true },
+      input: { archivePrevious: false },
     });
     setPersonalAgentBusy(false);
     if (result._tag !== "Success") {
@@ -3788,6 +3820,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) setOpenMobile(false);
     void navigateToThread(scopeThreadRef(personalAgentEntry.environmentId, result.value.threadId));
+  };
+
+  const handleSelectPersonalAgentHistoryThread = async (session: EnvironmentThreadShell) => {
+    if (isMobile) setOpenMobile(false);
+    void navigateToThread(scopeThreadRef(session.environmentId, session.id));
+    if (
+      !personalAgentEntry ||
+      !canOperatePersonalAgent ||
+      personalAgentEntry.settings.threadId === session.id
+    ) {
+      return;
+    }
+    await selectPersonalAgentThread({
+      environmentId: session.environmentId,
+      input: { threadId: session.id },
+    });
   };
 
   const newThreadShortcutLabel =
@@ -3860,8 +3908,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 environmentId={personalAgentEntry.environmentId}
                 settings={personalAgentEntry.settings}
                 thread={personalAgentThread}
+                historyThreads={personalAgentHistoryThreads}
+                activeRouteThreadKey={routeRowThreadKey}
                 isActive={
-                  personalAgentThreadKey !== null && routeRowThreadKey === personalAgentThreadKey
+                  routeRowThreadKey !== null && personalAgentThreadKeys.has(routeRowThreadKey)
                 }
                 isBusy={personalAgentBusy}
                 canOperate={canOperatePersonalAgent}
@@ -3871,7 +3921,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     : null
                 }
                 onOpen={() => void handleOpenPersonalAgent()}
-                onRollover={() => void handleRolloverPersonalAgent()}
+                onNewConversation={() => void handleRolloverPersonalAgent()}
+                onSelectHistoryThread={(session) =>
+                  void handleSelectPersonalAgentHistoryThread(session)
+                }
               />
             ) : null}
           </SidebarGroup>

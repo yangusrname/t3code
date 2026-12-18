@@ -4365,6 +4365,7 @@ const layerWsRpc = (
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.personalAgentEnsure]: (input) => personalAgent.ensure(input),
           [WS_METHODS.personalAgentRollover]: (input) => personalAgent.rollover(input),
+          [WS_METHODS.personalAgentSelectThread]: (input) => personalAgent.selectThread(input),
           [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
           [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
           [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),
