@@ -436,10 +436,9 @@ export const make = Effect.gen(function* () {
           return null;
         }
         // thread.auto-settle does not recheck settings, so read them per decision; reads are cached.
-        const currentSettings = resolveProjectSettings(
-          yield* settingsService.getSettings,
-          thread.projectId,
-        ).settings;
+        const latestSettings = yield* settingsService.getSettings;
+        if (latestSettings.personalAgent.threadId === thread.id) return thread;
+        const currentSettings = resolveProjectSettings(latestSettings, thread.projectId).settings;
         const decisionNow = yield* DateTime.now;
         const settledAt = resolveAutoSettlementAt({
           thread,
@@ -479,6 +478,7 @@ export const make = Effect.gen(function* () {
     const lookupCandidates = (yield* Effect.forEach(
       candidates,
       (thread) => {
+        if (settings.personalAgent.threadId === thread.id) return Effect.succeed(thread);
         if (settlesWithoutTimer(thread)) return settleThread(thread, null);
         const projectSettings = resolveProjectSettings(settings, thread.projectId).settings;
         // Skip no-op decisions; actual settlement still reads fresh settings before dispatch.

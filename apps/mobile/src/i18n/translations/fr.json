@@ -623,6 +623,7 @@
   "ab2bc227a65b87d3": "Choisissez un autre environnement ou créez une nouvelle tâche.",
   "2451a27fb2dd15e8": "Aucun fil pour l’instant",
   "d9f2653c30769c69": "Créez une tâche pour démarrer une nouvelle session de code.",
+  "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "Rechercher des fils",
   "151bdbc3fd1566aa": "Ajouter un environnement",
   "48fd5559566d388a": "Masquer l’avis",
@@ -3105,6 +3106,7 @@
   "4a2528bddfc4b083": "La requête a échoué.",
   "cae1855877242c2a": "Remplacement…",
   "2972f2817ea47c52": "Connexion…",
+  "969c6dfdfacd5f51": "Needs attention",
   "eeb8a7b783677172": "Remplacer",
   "ff4857d648aecb3d": "Connecter",
   "dfee3fb99d0ae924": "En créer un",
@@ -8068,6 +8070,11 @@
     ]
   ],
   "f5655e9e3559a718": "En cours",
+  "33db9717f03232b4": "Unread",
+  "b700919b0b439148": "Online",
+  "c3d8d2c3bec5635f": "Set up",
+  "cb5d6fffd9d1c3c6": "Personal agent · Always on",
+  "70c978705a3f6045": "Tap to attach your personal Hermes agent",
   "8f87dd57633cf866": "Approbation requise",
   "775c4a4f12684201": "Attend votre réponse",
   "7648cd8201317d85": "Échec",
@@ -8128,7 +8135,13 @@
   "82aeb2358dc16045": ["En attente de ", ["groups"]],
   "1bd9dfcadea4c554": ["Exécution de ", ["groups"]],
   "5caab9cd43475707": ["En attente de toi · ", ["kind"]],
-  "ece450a743ee54dc": ["En attente de toi · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "En attente de toi · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Attend ton action",
   "94d9357656f20c22": ["En attente de toi · ", ["tasks"]],
   "d0a56145cb89b208": "En attente d’un sous-agent",
@@ -13691,7 +13704,14 @@
   "9f93cd2411723c4a": "Appuyez longuement sur un fil. Choisissez « Plus » → « Ajouter au groupe » ou, s’il est déjà groupé, « Plus » → « Groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "3842b7c563d94e76": "Appuyez longuement sur un fil. Dans « Plus » puis « Organiser » si présent, choisissez « Ajouter au groupe » ou « Déplacer vers le groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " fil"], "other": [["shown"], " fils"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " fil"],
+        "other": [["shown"], " fils"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests : ", ["count"]],
   "3e9a8eef15d24479": "Affiche les fils du groupe.",

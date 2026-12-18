@@ -608,6 +608,7 @@
   "ab2bc227a65b87d3": "Choose another environment or create a new task.",
   "2451a27fb2dd15e8": "No threads yet",
   "d9f2653c30769c69": "Create a task to start a new coding session.",
+  "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "Search threads",
   "151bdbc3fd1566aa": "Add environment",
   "48fd5559566d388a": "Dismiss notice",
@@ -3042,6 +3043,7 @@
   "4a2528bddfc4b083": "The request failed.",
   "cae1855877242c2a": "Replacing…",
   "2972f2817ea47c52": "Connecting…",
+  "969c6dfdfacd5f51": "Needs attention",
   "eeb8a7b783677172": "Replace",
   "ff4857d648aecb3d": "Connect",
   "dfee3fb99d0ae924": "Create one",
@@ -7870,6 +7872,11 @@
     ]
   ],
   "f5655e9e3559a718": "Working",
+  "33db9717f03232b4": "Unread",
+  "b700919b0b439148": "Online",
+  "c3d8d2c3bec5635f": "Set up",
+  "cb5d6fffd9d1c3c6": "Personal agent · Always on",
+  "70c978705a3f6045": "Tap to attach your personal Hermes agent",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
   "7648cd8201317d85": "Failed",
@@ -7930,7 +7937,13 @@
   "82aeb2358dc16045": ["Waiting on ", ["groups"]],
   "1bd9dfcadea4c554": ["Running ", ["groups"]],
   "5caab9cd43475707": ["Waiting on you · ", ["kind"]],
-  "ece450a743ee54dc": ["Waiting on you · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Waiting on you · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Needs you",
   "94d9357656f20c22": ["Waiting on you · ", ["tasks"]],
   "d0a56145cb89b208": "Waiting on a subagent",
@@ -13425,7 +13438,14 @@
   "9f93cd2411723c4a": "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.",
   "3842b7c563d94e76": "Long-press a thread. Under More (then Organize if shown), choose Add to group or Move to group. Forks and agent-started threads join automatically. Subagents stay separate.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Shows the group's threads.",

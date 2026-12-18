@@ -1505,6 +1505,55 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverPrepareTriage,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    ensurePersonalAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:ensure-personal-agent",
+      tag: WS_METHODS.personalAgentEnsure,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    rolloverPersonalAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:rollover-personal-agent",
+      tag: WS_METHODS.personalAgentRollover,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-register",
+      tag: WS_METHODS.directPushRegisterDevice,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    unregisterDirectPushDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-unregister",
+      tag: WS_METHODS.directPushUnregisterDevice,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    getDirectPushStatus: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-status",
+      tag: WS_METHODS.directPushGetStatus,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    setDirectPushServiceAccount: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-service-account",
+      tag: WS_METHODS.directPushSetServiceAccount,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    sendDirectPushTest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-test",
+      tag: WS_METHODS.directPushSendTest,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    registerPhoneDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:phone-device-register",
+      tag: WS_METHODS.phoneDeviceRegister,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    submitPhoneDeviceResult: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:phone-device-submit-result",
+      tag: WS_METHODS.phoneDeviceSubmitResult,
+    }),
+    phoneDeviceRequests: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:phone-device-requests",
+      tag: WS_METHODS.phoneDeviceSubscribeRequests,
+      idleTtlMs: 0,
+    }),
     databaseStorage,
     databaseCompactionRecommendations,
     reclaimDatabaseSpace: createEnvironmentRpcCommand(runtime, {

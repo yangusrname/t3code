@@ -619,6 +619,7 @@
   "ab2bc227a65b87d3": "Välj en annan miljö eller skapa en ny uppgift.",
   "2451a27fb2dd15e8": "Inga trådar än",
   "d9f2653c30769c69": "Skapa en uppgift för att starta en ny kodsession.",
+  "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "Sök trådar",
   "151bdbc3fd1566aa": "Lägg till miljö",
   "48fd5559566d388a": "Avfärda meddelandet",
@@ -3062,6 +3063,7 @@
   "4a2528bddfc4b083": "Begäran misslyckades.",
   "cae1855877242c2a": "Ersätter…",
   "2972f2817ea47c52": "Ansluter…",
+  "969c6dfdfacd5f51": "Needs attention",
   "eeb8a7b783677172": "Ersätt",
   "ff4857d648aecb3d": "Anslut",
   "dfee3fb99d0ae924": "Skapa en",
@@ -7954,6 +7956,11 @@
     ]
   ],
   "f5655e9e3559a718": "Arbetar",
+  "33db9717f03232b4": "Unread",
+  "b700919b0b439148": "Online",
+  "c3d8d2c3bec5635f": "Set up",
+  "cb5d6fffd9d1c3c6": "Personal agent · Always on",
+  "70c978705a3f6045": "Tap to attach your personal Hermes agent",
   "8f87dd57633cf866": "Behöver godkännande",
   "775c4a4f12684201": "Behöver din input",
   "7648cd8201317d85": "Misslyckades",
@@ -8014,7 +8021,13 @@
   "82aeb2358dc16045": ["Väntar på ", ["groups"]],
   "1bd9dfcadea4c554": ["Kör ", ["groups"]],
   "5caab9cd43475707": ["Väntar på dig · ", ["kind"]],
-  "ece450a743ee54dc": ["Väntar på dig · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Väntar på dig · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Behöver dig",
   "94d9357656f20c22": ["Väntar på dig · ", ["tasks"]],
   "d0a56145cb89b208": "Väntar på en subagent",
@@ -13523,7 +13536,14 @@
   "9f93cd2411723c4a": "Tryck länge på en tråd. Välj ”Mer” → ”Lägg till i grupp” eller ”Mer” → ”Grupp” om tråden redan ingår i en grupp. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "3842b7c563d94e76": "Tryck länge på en tråd. Öppna ”Mer” och sedan ”Organisera” om det visas. Välj ”Lägg till i grupp” eller ”Flytta till grupp”. Förgreningar och trådar som agenten startar läggs till automatiskt. Subagenter hålls åtskilda.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " tråd"], "other": [["shown"], " trådar"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " tråd"],
+        "other": [["shown"], " trådar"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",

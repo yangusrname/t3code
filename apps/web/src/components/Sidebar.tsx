@@ -115,6 +115,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { SidebarPersonalAgentCard } from "./sidebar/SidebarPersonalAgentCard";
 import {
   isSubfolderOfRepositoryGroup,
   pickableProjectGroups,
@@ -163,7 +164,8 @@ import {
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
+import { useAtomCommand } from "../state/use-atom-command";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
@@ -1040,6 +1042,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
+  const ensurePersonalAgent = useAtomCommand(serverEnvironment.ensurePersonalAgent, {
+    reportFailure: false,
+  });
+  const rolloverPersonalAgent = useAtomCommand(serverEnvironment.rolloverPersonalAgent, {
+    reportFailure: false,
+  });
+  const [personalAgentBusy, setPersonalAgentBusy] = useState(false);
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -1211,11 +1220,42 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const threads = useQuietThreadShells(isSearchingThreads);
+  const personalAgentEntry = (() => {
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (config.settings.personalAgent.enabled) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
+    if (primaryEnvironmentId !== null) {
+      const primaryConfig = serverConfigs.get(primaryEnvironmentId);
+      if (primaryConfig) {
+        return {
+          environmentId: primaryEnvironmentId,
+          settings: primaryConfig.settings.personalAgent,
+        };
+      }
+    }
+    return null;
+  })();
+  const personalAgentThreadKey =
+    personalAgentEntry?.settings.enabled && personalAgentEntry.settings.threadId !== null
+      ? scopedThreadKey(
+          scopeThreadRef(personalAgentEntry.environmentId, personalAgentEntry.settings.threadId),
+        )
+      : null;
+  const personalAgentThread =
+    personalAgentThreadKey === null
+      ? null
+      : (threads.find((thread) => threadShellKey(thread) === personalAgentThreadKey) ?? null);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+  const baseListedThreads =
+    personalAgentThreadKey === null || isSearchingThreads
+      ? threads
+      : threads.filter((thread) => threadShellKey(thread) !== personalAgentThreadKey);
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
+      ? baseListedThreads
+      : baseListedThreads.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -3663,6 +3703,76 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
+  const handleOpenPersonalAgent = async () => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    if (personalAgentThread !== null) {
+      if (isMobile) setOpenMobile(false);
+      void navigateToThread(
+        scopeThreadRef(personalAgentThread.environmentId, personalAgentThread.id),
+      );
+      return;
+    }
+    setPersonalAgentBusy(true);
+    const result = await ensurePersonalAgent({
+      environmentId: personalAgentEntry.environmentId,
+      input: { autoConfigureHermes: true },
+    });
+    setPersonalAgentBusy(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Failed to open personal agent`,
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+              gt`Could not connect personal agent.`,
+          }),
+        );
+      }
+      return;
+    }
+    if (isMobile) setOpenMobile(false);
+    void navigateToThread(scopeThreadRef(personalAgentEntry.environmentId, result.value.threadId));
+  };
+
+  const openPersonalAgentFromGlobalHotkey = useStableCallback(() => {
+    void handleOpenPersonalAgent();
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to desktop global hotkey / tray event
+  useEffect(() => {
+    const onOpenPersonalAgent = () => openPersonalAgentFromGlobalHotkey();
+    window.addEventListener("t3:open-personal-agent", onOpenPersonalAgent);
+    return () => window.removeEventListener("t3:open-personal-agent", onOpenPersonalAgent);
+  }, [openPersonalAgentFromGlobalHotkey]);
+
+  const handleRolloverPersonalAgent = async () => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    setPersonalAgentBusy(true);
+    const result = await rolloverPersonalAgent({
+      environmentId: personalAgentEntry.environmentId,
+      input: { archivePrevious: true },
+    });
+    setPersonalAgentBusy(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Failed to start fresh round`,
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+              gt`Could not rotate the personal agent thread.`,
+          }),
+        );
+      }
+      return;
+    }
+    if (isMobile) setOpenMobile(false);
+    void navigateToThread(scopeThreadRef(personalAgentEntry.environmentId, result.value.threadId));
+  };
+
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
@@ -3728,6 +3838,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {personalAgentEntry ? (
+              <SidebarPersonalAgentCard
+                environmentId={personalAgentEntry.environmentId}
+                settings={personalAgentEntry.settings}
+                thread={personalAgentThread}
+                isActive={
+                  personalAgentThreadKey !== null && routeRowThreadKey === personalAgentThreadKey
+                }
+                isBusy={personalAgentBusy}
+                canOperate={canOperateThreads([
+                  { environmentId: personalAgentEntry.environmentId },
+                ])}
+                environmentLabel={
+                  showProjectEnvironments
+                    ? (environmentLabelById.get(personalAgentEntry.environmentId) ?? null)
+                    : null
+                }
+                onOpen={() => void handleOpenPersonalAgent()}
+                onRollover={() => void handleRolloverPersonalAgent()}
+              />
+            ) : null}
           </SidebarGroup>
         }
       >

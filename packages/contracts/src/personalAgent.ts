@@ -1,0 +1,85 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { ProjectId, ThreadId, TrimmedString } from "./baseSchemas.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
+
+export const PersonalAgentSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  displayName: TrimmedString.check(Schema.isMaxLength(64)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("Hermes")),
+  ),
+  subtitle: TrimmedString.check(Schema.isMaxLength(120)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  providerInstanceId: Schema.NullOr(ProviderInstanceId).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  projectId: Schema.NullOr(ProjectId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  threadId: Schema.NullOr(ThreadId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  workspacePath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  keepAlive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+});
+export type PersonalAgentSettings = typeof PersonalAgentSettings.Type;
+
+export const PersonalAgentSettingsPatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  displayName: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(64))),
+  subtitle: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(120))),
+  providerInstanceId: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
+  projectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
+  threadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
+  workspacePath: Schema.optionalKey(TrimmedString),
+  keepAlive: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalAgentSettingsPatch = typeof PersonalAgentSettingsPatch.Type;
+
+export const PersonalAgentEnsureInput = Schema.Struct({
+  providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+  displayName: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(64))),
+  subtitle: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(120))),
+  workspacePath: Schema.optionalKey(TrimmedString),
+  autoConfigureHermes: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalAgentEnsureInput = typeof PersonalAgentEnsureInput.Type;
+
+export const PersonalAgentEnsureResult = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  providerInstanceId: ProviderInstanceId,
+  displayName: TrimmedString,
+  created: Schema.Boolean,
+  configuredHermesProvider: Schema.Boolean,
+});
+export type PersonalAgentEnsureResult = typeof PersonalAgentEnsureResult.Type;
+
+export const PersonalAgentRolloverInput = Schema.Struct({
+  archivePrevious: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalAgentRolloverInput = typeof PersonalAgentRolloverInput.Type;
+
+export const PersonalAgentRolloverResult = Schema.Struct({
+  threadId: ThreadId,
+  previousThreadId: Schema.NullOr(ThreadId),
+  projectId: ProjectId,
+  providerInstanceId: ProviderInstanceId,
+});
+export type PersonalAgentRolloverResult = typeof PersonalAgentRolloverResult.Type;
+
+export class PersonalAgentError extends Schema.TaggedError<PersonalAgentError>()(
+  "PersonalAgentError",
+  {
+    operation: Schema.Literals([
+      "resolve_provider",
+      "resolve_project",
+      "create_thread",
+      "archive_thread",
+      "save_settings",
+    ]),
+    detail: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}

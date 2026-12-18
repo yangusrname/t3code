@@ -23,6 +23,10 @@ class T3FirebaseMessagingService : FirebaseMessagingService() {
       T3AgentNotifications.receive(this, message.data)
       return
     }
+    if (message.data["t3_kind"] == "device_wake") {
+      T3DeviceWakeReceiver.notifyWake(this, message.data)
+      return
+    }
     val bodyJson = extractBodyJson(message.data)
     val deepLink = bodyJson?.optString("deepLink")?.takeIf { it.isNotEmpty() }
       ?: message.data["deepLink"]?.takeIf { it.isNotEmpty() }

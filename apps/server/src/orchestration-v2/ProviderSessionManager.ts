@@ -2642,6 +2642,17 @@ export const layerWithOptions = (
               ) {
                 return "retry" as const;
               }
+              if (input.archiveOnly !== true && Option.isSome(serverSettings)) {
+                const liveSettings = yield* serverSettings.value.getSettings.pipe(
+                  Effect.catchCause(() => Effect.succeed(null)),
+                );
+                if (
+                  liveSettings?.personalAgent.keepAlive === true &&
+                  liveSettings.personalAgent.threadId === input.threadId
+                ) {
+                  return "retry" as const;
+                }
+              }
               const child = yield* delegatedChildArchive(input.threadId);
               // Unloading now would miss the archive once the parent takes the result.
               if (child === "awaiting_delivery") {

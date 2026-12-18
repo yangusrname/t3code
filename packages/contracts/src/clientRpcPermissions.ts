@@ -84,6 +84,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 
   // Starts an agent session on this environment that can read its logs and database.
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
+  [WS_METHODS.personalAgentEnsure]: AuthOrchestrationOperateScope,
+  [WS_METHODS.personalAgentRollover]: AuthOrchestrationOperateScope,
+  [WS_METHODS.directPushRegisterDevice]: AuthOrchestrationReadScope,
+  [WS_METHODS.directPushUnregisterDevice]: AuthOrchestrationReadScope,
+  [WS_METHODS.directPushGetStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.directPushSetServiceAccount]: AuthSettingsWriteScope,
+  [WS_METHODS.directPushSendTest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.phoneDeviceRegister]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneDeviceSubscribeRequests]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneDeviceSubmitResult]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,

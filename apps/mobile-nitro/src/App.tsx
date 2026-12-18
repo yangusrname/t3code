@@ -23,6 +23,9 @@ import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
+import { syncPhoneDeviceBridgeEnvironments } from "./features/devices/phoneDeviceBridge.ts";
+import { syncDirectPushEnvironments } from "./features/notifications/pushRegistration.ts";
+import { connectedEnvironmentIdsAtom } from "./state/threadList.ts";
 import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
@@ -158,6 +161,16 @@ const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   usage: "UsageTab",
 };
 
+function DirectPushEnvironmentSync() {
+  const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
+  useEffect(() => {
+    if (connectedIds.length === 0) return;
+    void syncDirectPushEnvironments(connectedIds).catch(() => undefined);
+    syncPhoneDeviceBridgeEnvironments(connectedIds);
+  }, [connectedIds]);
+  return null;
+}
+
 export function App() {
   // Restore unsent threads once navigation mounts.
   useEffect(() => {
@@ -269,6 +282,7 @@ function TabsScreen() {
   return (
     <>
       {Platform.OS === "android" ? <NativeChromeSync /> : null}
+      <DirectPushEnvironmentSync />
       <Tabs.Navigator key={visibleTabsKey} initialRouteName={initialRouteName}>
         {visibleTabs.map((tab) => {
           switch (tab) {

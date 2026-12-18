@@ -1,3 +1,4 @@
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
@@ -115,6 +116,7 @@ import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   environmentOperateScopesAtom,
+  environmentServerConfigsAtom,
   threadShellSyncAtom,
   threadListEnvironmentsAtom,
   useDeadlinePassed,
@@ -123,6 +125,8 @@ import {
   workspaceConnections,
   workspaceStateAtom,
 } from "../../state/threadList.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { serverEnvironment } from "../../state/server.ts";
 import {
   launchingChatsAtom,
   type PendingTask,
@@ -150,6 +154,7 @@ import {
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
+import { PersonalAgentCard } from "./PersonalAgentCard.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
@@ -626,7 +631,46 @@ function ChatsContent() {
     focused,
   );
   const launching = useAtomValueWhileVisible(launchingChatsAtom, focused);
-  const threads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const serverConfigs = useAtomValueWhileVisible(environmentServerConfigsAtom, focused);
+  const [personalAgentBusy, setPersonalAgentBusy] = useState(false);
+  const allThreads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const personalAgentEntry = useMemo(() => {
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (config.settings.personalAgent.enabled) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
+    const first = serverConfigs.entries().next();
+    if (!first.done) {
+      return {
+        environmentId: first.value[0],
+        settings: first.value[1].settings.personalAgent,
+      };
+    }
+    return null;
+  }, [serverConfigs]);
+  const personalAgentThreadKey =
+    personalAgentEntry?.settings.enabled && personalAgentEntry.settings.threadId !== null
+      ? `${personalAgentEntry.environmentId}:${personalAgentEntry.settings.threadId}`
+      : null;
+  const personalAgentThread = useMemo(
+    () =>
+      personalAgentThreadKey === null
+        ? null
+        : (allThreads.find(
+            (thread) => `${thread.environmentId}:${thread.id}` === personalAgentThreadKey,
+          ) ?? null),
+    [allThreads, personalAgentThreadKey],
+  );
+  const threads = useMemo(
+    () =>
+      personalAgentThreadKey === null || searching
+        ? allThreads
+        : allThreads.filter(
+            (thread) => `${thread.environmentId}:${thread.id}` !== personalAgentThreadKey,
+          ),
+    [allThreads, personalAgentThreadKey, searching],
+  );
   const allPendingTasks = useAtomValueWhileVisible(pendingTasksAtom, focused);
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const projects = useAtomValueWhileVisible(environmentProjects.projectsAtom, focused);
@@ -1715,6 +1759,51 @@ function ChatsContent() {
     );
   };
 
+  const handleOpenPersonalAgent = useCallback(() => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    if (personalAgentThread !== null) {
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: personalAgentThread.environmentId,
+        threadId: personalAgentThread.id,
+        title: personalAgentEntry.settings.displayName.trim() || m(msg("Personal Agent")),
+        subtitle: "",
+      });
+      return;
+    }
+    setPersonalAgentBusy(true);
+    void runAtomCommand(appAtomRegistry, serverEnvironment.ensurePersonalAgent, {
+      environmentId: personalAgentEntry.environmentId,
+      input: { autoConfigureHermes: true },
+    }).then((result) => {
+      setPersonalAgentBusy(false);
+      if (result._tag !== "Success") return;
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: personalAgentEntry.environmentId,
+        threadId: result.value.threadId,
+        title: result.value.displayName,
+        subtitle: "",
+      });
+    });
+  }, [m, personalAgentBusy, personalAgentEntry, personalAgentThread, splitRole, stackNavigation]);
+
+  const handleRolloverPersonalAgent = useCallback(() => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    setPersonalAgentBusy(true);
+    void runAtomCommand(appAtomRegistry, serverEnvironment.rolloverPersonalAgent, {
+      environmentId: personalAgentEntry.environmentId,
+      input: { archivePrevious: true },
+    }).then((result) => {
+      setPersonalAgentBusy(false);
+      if (result._tag !== "Success") return;
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: personalAgentEntry.environmentId,
+        threadId: result.value.threadId,
+        title: personalAgentEntry.settings.displayName.trim() || m(msg("Personal Agent")),
+        subtitle: "",
+      });
+    });
+  }, [m, personalAgentBusy, personalAgentEntry, splitRole, stackNavigation]);
+
   return (
     <View layout={{ flex: 1 }} style={{ background: inSidebar ? theme.drawer : theme.screen }}>
       {focused ? null : <HiddenInboxObserver searching={searching} />}
@@ -1757,6 +1846,18 @@ function ChatsContent() {
           : {})}
         railCompose
       />
+      {personalAgentEntry !== null && !searching && !selectionMode ? (
+        <PersonalAgentCard
+          settings={personalAgentEntry.settings}
+          thread={personalAgentThread}
+          isActive={personalAgentThreadKey !== null && selectedThreadKey === personalAgentThreadKey}
+          isBusy={personalAgentBusy}
+          canOperate={operateScopes.get(personalAgentEntry.environmentId)?.canOperate ?? false}
+          sidebarPane={inSidebar}
+          onOpen={handleOpenPersonalAgent}
+          onRollover={handleRolloverPersonalAgent}
+        />
+      ) : null}
       {hasAnyThreads ? (
         chatsList
       ) : (

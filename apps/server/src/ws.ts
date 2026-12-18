@@ -313,6 +313,9 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
+import * as DirectPushService from "./push/DirectPushService.ts";
+import * as PhoneDeviceBridgeService from "./phoneDevice/PhoneDeviceBridgeService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -3465,6 +3468,9 @@ const layerWsRpc = (
         );
         const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
         const triage = yield* TriageService.TriageService;
+        const personalAgent = yield* PersonalAgentService.PersonalAgentService;
+        const directPush = yield* DirectPushService.DirectPushService;
+        const phoneDeviceBridge = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
         const hostResources = yield* HostResources.HostResources;
         const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
         const relayClient = yield* RelayClient.RelayClient;
@@ -4357,6 +4363,17 @@ const layerWsRpc = (
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
+          [WS_METHODS.personalAgentEnsure]: (input) => personalAgent.ensure(input),
+          [WS_METHODS.personalAgentRollover]: (input) => personalAgent.rollover(input),
+          [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
+          [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
+          [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),
+          [WS_METHODS.directPushSetServiceAccount]: (input) => directPush.setServiceAccount(input),
+          [WS_METHODS.directPushSendTest]: (_input) => directPush.sendTest(),
+          [WS_METHODS.phoneDeviceRegister]: (input) => phoneDeviceBridge.register(input),
+          [WS_METHODS.phoneDeviceSubscribeRequests]: (input) =>
+            phoneDeviceBridge.subscribeRequests(input.deviceId),
+          [WS_METHODS.phoneDeviceSubmitResult]: (input) => phoneDeviceBridge.submitResult(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
           [WS_METHODS.cloudInstallRelayClient]: (_input) =>

@@ -1,4 +1,27 @@
 import {
+  PhoneDeviceError,
+  PhoneDeviceRegisterInput,
+  PhoneDeviceRequestEnvelope,
+  PhoneDeviceSubmitResultInput,
+  PhoneDeviceSubscribeInput,
+  PhoneDeviceSummary,
+} from "./phoneDevice.ts";
+import {
+  DirectPushDeviceRegistrationInput,
+  DirectPushDeviceUnregisterInput,
+  DirectPushError,
+  DirectPushSendTestResult,
+  DirectPushSetServiceAccountInput,
+  DirectPushStatus,
+} from "./directPush.ts";
+import {
+  PersonalAgentEnsureInput,
+  PersonalAgentEnsureResult,
+  PersonalAgentError,
+  PersonalAgentRolloverInput,
+  PersonalAgentRolloverResult,
+} from "./personalAgent.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -691,6 +714,16 @@ export const WS_METHODS = {
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
+  personalAgentEnsure: "personalAgent.ensure",
+  personalAgentRollover: "personalAgent.rollover",
+  directPushRegisterDevice: "directPush.registerDevice",
+  directPushUnregisterDevice: "directPush.unregisterDevice",
+  directPushGetStatus: "directPush.getStatus",
+  directPushSetServiceAccount: "directPush.setServiceAccount",
+  directPushSendTest: "directPush.sendTest",
+  phoneDeviceRegister: "phoneDevice.register",
+  phoneDeviceSubscribeRequests: "phoneDevice.subscribeRequests",
+  phoneDeviceSubmitResult: "phoneDevice.submitResult",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -1329,6 +1362,67 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentEnsureRpc = Rpc.make(WS_METHODS.personalAgentEnsure, {
+  payload: PersonalAgentEnsureInput,
+  success: PersonalAgentEnsureResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentRolloverRpc = Rpc.make(WS_METHODS.personalAgentRollover, {
+  payload: PersonalAgentRolloverInput,
+  success: PersonalAgentRolloverResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushRegisterDeviceRpc = Rpc.make(WS_METHODS.directPushRegisterDevice, {
+  payload: DirectPushDeviceRegistrationInput,
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushUnregisterDeviceRpc = Rpc.make(WS_METHODS.directPushUnregisterDevice, {
+  payload: DirectPushDeviceUnregisterInput,
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushGetStatusRpc = Rpc.make(WS_METHODS.directPushGetStatus, {
+  payload: Schema.Struct({}),
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushSetServiceAccountRpc = Rpc.make(WS_METHODS.directPushSetServiceAccount, {
+  payload: DirectPushSetServiceAccountInput,
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushSendTestRpc = Rpc.make(WS_METHODS.directPushSendTest, {
+  payload: Schema.Struct({}),
+  success: DirectPushSendTestResult,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceRegisterRpc = Rpc.make(WS_METHODS.phoneDeviceRegister, {
+  payload: PhoneDeviceRegisterInput,
+  success: PhoneDeviceSummary,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceSubscribeRequestsRpc = Rpc.make(WS_METHODS.phoneDeviceSubscribeRequests, {
+  payload: PhoneDeviceSubscribeInput,
+  success: PhoneDeviceRequestEnvelope,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsPhoneDeviceSubmitResultRpc = Rpc.make(WS_METHODS.phoneDeviceSubmitResult, {
+  payload: PhoneDeviceSubmitResultInput,
+  success: Schema.Struct({ accepted: Schema.Boolean }),
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2833,6 +2927,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
+  WsPersonalAgentEnsureRpc,
+  WsPersonalAgentRolloverRpc,
+  WsDirectPushRegisterDeviceRpc,
+  WsDirectPushUnregisterDeviceRpc,
+  WsDirectPushGetStatusRpc,
+  WsDirectPushSetServiceAccountRpc,
+  WsDirectPushSendTestRpc,
+  WsPhoneDeviceRegisterRpc,
+  WsPhoneDeviceSubscribeRequestsRpc,
+  WsPhoneDeviceSubmitResultRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
