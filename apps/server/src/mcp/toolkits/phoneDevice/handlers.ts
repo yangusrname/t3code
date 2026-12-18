@@ -116,6 +116,32 @@ export const layer = McpToolAccess.toLayer(PhoneDeviceToolkit, {
       ),
     { linkedCallers },
   ),
+  phone_clipboard_read: McpToolAccess.reads(({ deviceId }) =>
+    PhoneDeviceBridge.PhoneDeviceBridgeService.pipe(
+      Effect.flatMap((bridge) =>
+        bridge.invoke({
+          deviceId,
+          action: "clipboard.read",
+          args: {},
+        }),
+      ),
+      Effect.mapError(toFailure),
+    ),
+  ),
+  phone_clipboard_write: McpToolAccess.writes(
+    ({ text, deviceId }) =>
+      PhoneDeviceBridge.PhoneDeviceBridgeService.pipe(
+        Effect.flatMap((bridge) =>
+          bridge.invoke({
+            deviceId,
+            action: "clipboard.write",
+            args: { text },
+          }),
+        ),
+        Effect.mapError(toFailure),
+      ),
+    { linkedCallers },
+  ),
   phone_request_result: McpToolAccess.reads(({ requestId }) =>
     PhoneDeviceBridge.PhoneDeviceBridgeService.pipe(
       Effect.flatMap((bridge) => bridge.getRequestResult(requestId)),

@@ -180,6 +180,124 @@ export const PersonalThreadDeliverablesResult = Schema.Struct({
 });
 export type PersonalThreadDeliverablesResult = typeof PersonalThreadDeliverablesResult.Type;
 
+export const PersonalSkillSource = Schema.Literals(["hermes", "project", "user"]);
+export type PersonalSkillSource = typeof PersonalSkillSource.Type;
+
+export const PersonalSkillSummary = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: Schema.String,
+  category: Schema.String,
+  description: Schema.String,
+  source: PersonalSkillSource,
+  path: Schema.String,
+  enabled: Schema.Boolean,
+  locked: Schema.Boolean,
+  usageCount: NonNegativeInt,
+});
+export type PersonalSkillSummary = typeof PersonalSkillSummary.Type;
+
+export const PersonalSkillDetail = Schema.Struct({
+  ...PersonalSkillSummary.fields,
+  content: Schema.String,
+  etag: Schema.String,
+  mtimeMs: Schema.Number,
+});
+export type PersonalSkillDetail = typeof PersonalSkillDetail.Type;
+
+export const PersonalSkillsListResult = Schema.Struct({
+  skills: Schema.Array(PersonalSkillSummary),
+});
+export type PersonalSkillsListResult = typeof PersonalSkillsListResult.Type;
+
+export const PersonalSkillGetInput = Schema.Struct({
+  id: TrimmedNonEmptyString,
+});
+export type PersonalSkillGetInput = typeof PersonalSkillGetInput.Type;
+
+export const PersonalSkillToggleInput = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+export type PersonalSkillToggleInput = typeof PersonalSkillToggleInput.Type;
+
+export const PersonalSkillSaveInput = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  content: Schema.String,
+  expectedEtag: Schema.optionalKey(Schema.String),
+});
+export type PersonalSkillSaveInput = typeof PersonalSkillSaveInput.Type;
+
+export const PersonalSkillLockInput = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  locked: Schema.Boolean,
+});
+export type PersonalSkillLockInput = typeof PersonalSkillLockInput.Type;
+
+export const PersonalAutomationSource = Schema.Literals(["hermes", "t3"]);
+export type PersonalAutomationSource = typeof PersonalAutomationSource.Type;
+
+export const PersonalAutomationItem = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  source: PersonalAutomationSource,
+  name: Schema.String,
+  schedule: Schema.String,
+  prompt: Schema.String,
+  enabled: Schema.Boolean,
+  nextRunAt: Schema.NullOr(Schema.String),
+  lastRunAt: Schema.NullOr(Schema.String),
+  lastStatus: Schema.NullOr(Schema.String),
+});
+export type PersonalAutomationItem = typeof PersonalAutomationItem.Type;
+
+export const PersonalAutomationsListResult = Schema.Struct({
+  items: Schema.Array(PersonalAutomationItem),
+  defaultBackend: PersonalAutomationSource,
+});
+export type PersonalAutomationsListResult = typeof PersonalAutomationsListResult.Type;
+
+export const PersonalHermesCronUpsertInput = Schema.Struct({
+  id: Schema.optionalKey(TrimmedNonEmptyString),
+  name: TrimmedNonEmptyString,
+  schedule: TrimmedNonEmptyString,
+  prompt: TrimmedNonEmptyString,
+  enabled: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalHermesCronUpsertInput = typeof PersonalHermesCronUpsertInput.Type;
+
+export const PersonalHermesCronToggleInput = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+export type PersonalHermesCronToggleInput = typeof PersonalHermesCronToggleInput.Type;
+
+export const PersonalHermesCronIdInput = Schema.Struct({
+  id: TrimmedNonEmptyString,
+});
+export type PersonalHermesCronIdInput = typeof PersonalHermesCronIdInput.Type;
+
+export const PersonalHermesCronRunResult = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  dispatched: Schema.Boolean,
+  detail: Schema.String,
+});
+export type PersonalHermesCronRunResult = typeof PersonalHermesCronRunResult.Type;
+
+export const PersonalBriefingItem = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  threadId: ThreadId,
+  title: Schema.String,
+  summary: Schema.String,
+  createdAt: Schema.String,
+  source: PersonalAutomationSource,
+  deliverableCount: NonNegativeInt,
+});
+export type PersonalBriefingItem = typeof PersonalBriefingItem.Type;
+
+export const PersonalBriefingsListResult = Schema.Struct({
+  items: Schema.Array(PersonalBriefingItem),
+});
+export type PersonalBriefingsListResult = typeof PersonalBriefingsListResult.Type;
+
 export class PersonalAgentHubError extends Schema.TaggedError<PersonalAgentHubError>()(
   "PersonalAgentHubError",
   {

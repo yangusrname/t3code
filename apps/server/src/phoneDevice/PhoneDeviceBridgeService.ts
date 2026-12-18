@@ -1,13 +1,16 @@
 import {
   type PhoneDeviceAction,
+  type PhoneDeviceAuditEntry,
+  type PhoneDeviceAuditStatus,
   type PhoneDeviceCalendar,
-  type PhoneDeviceCapability,
+  PhoneDeviceCapability,
   PhoneDeviceError,
   type PhoneDeviceInvokeOutcome,
   type PhoneDeviceRegisterInput,
   type PhoneDeviceRequestEnvelope,
   type PhoneDeviceSubmitResultInput,
   type PhoneDeviceSummary,
+  type PhoneDeviceUpdateGrantsInput,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
@@ -32,6 +35,8 @@ const DEVICES_FILENAME = "phone-devices.json";
 const REQUEST_EXPIRY_MS = 5 * 60 * 1000;
 const DEFAULT_WAIT_MS = 20_000;
 const RESULT_RETENTION_MS = 30 * 60 * 1000;
+const AUDIT_RETENTION_MS = 24 * 60 * 60 * 1000;
+const MAX_AUDIT_ENTRIES = 200;
 
 const REQUIRED_CAPABILITY_BY_ACTION: Record<PhoneDeviceAction, PhoneDeviceCapability> = {
   "calendar.list": "calendar.read",
@@ -41,20 +46,17 @@ const REQUIRED_CAPABILITY_BY_ACTION: Record<PhoneDeviceAction, PhoneDeviceCapabi
   "location.current": "location.read",
   "alarm.create": "alarms.manage",
   "timer.start": "alarms.manage",
+  "clipboard.read": "clipboard.read",
+  "clipboard.write": "clipboard.write",
 };
 
 const StoredPhoneDevice = Schema.Struct({
   deviceId: Schema.String,
   label: Schema.String,
   platform: Schema.Literals(["android", "ios"]),
-  capabilities: Schema.Array(
-    Schema.Literals([
-      "calendar.read",
-      "calendar.write",
-      "contacts.read",
-      "location.read",
-      "alarms.manage",
-    ]),
+  capabilities: Schema.Array(PhoneDeviceCapability),
+  disabledCapabilities: Schema.Array(PhoneDeviceCapability).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
   ),
   calendars: Schema.Array(
     Schema.Struct({
@@ -83,6 +85,12 @@ interface PendingRequestRecord {
   readonly createdAtMs: number;
   readonly waiter: Deferred.Deferred<PhoneDeviceInvokeOutcome>;
   outcome: PhoneDeviceInvokeOutcome | null;
+  audited: boolean;
+}
+
+interface StoredAuditRecord {
+  readonly createdAtMs: number;
+  readonly entry: PhoneDeviceAuditEntry;
 }
 
 export class PhoneDeviceBridgeService extends Context.Service<
@@ -98,6 +106,10 @@ export class PhoneDeviceBridgeService extends Context.Service<
       input: PhoneDeviceSubmitResultInput,
     ) => Effect.Effect<{ readonly accepted: boolean }, PhoneDeviceError>;
     readonly listDevices: () => Effect.Effect<ReadonlyArray<PhoneDeviceSummary>>;
+    readonly updateGrants: (
+      input: PhoneDeviceUpdateGrantsInput,
+    ) => Effect.Effect<PhoneDeviceSummary, PhoneDeviceError>;
+    readonly listAuditLogs: () => Effect.Effect<ReadonlyArray<PhoneDeviceAuditEntry>>;
     readonly invoke: (input: {
       readonly deviceId?: string | undefined;
       readonly action: PhoneDeviceAction;
@@ -130,16 +142,77 @@ const make = Effect.gen(function* () {
   const devicesLock = Semaphore.makeUnsafe(1);
   const activeStreams = new Map<string, Set<Queue.Queue<PhoneDeviceRequestEnvelope>>>();
   const requests = new Map<string, PendingRequestRecord>();
+  const auditBuffer: StoredAuditRecord[] = [];
+  let auditCounter = 0;
+
+  const pruneOldAudits = (nowMs: number) => {
+    for (let index = auditBuffer.length - 1; index >= 0; index -= 1) {
+      if (nowMs - auditBuffer[index]!.createdAtMs > AUDIT_RETENTION_MS) {
+        auditBuffer.splice(index, 1);
+      }
+    }
+    if (auditBuffer.length > MAX_AUDIT_ENTRIES) {
+      auditBuffer.length = MAX_AUDIT_ENTRIES;
+    }
+  };
+
+  const appendAudit = (input: {
+    readonly id?: string | undefined;
+    readonly deviceId: string;
+    readonly action: PhoneDeviceAction;
+    readonly status: PhoneDeviceAuditStatus;
+    readonly createdAtMs: number;
+    readonly nowMs: number;
+    readonly error: string | null;
+  }) => {
+    pruneOldAudits(input.nowMs);
+    auditCounter += 1;
+    auditBuffer.unshift({
+      createdAtMs: input.nowMs,
+      entry: {
+        id: input.id ?? `audit-${input.nowMs}-${auditCounter}`,
+        deviceId: input.deviceId,
+        action: input.action,
+        status: input.status,
+        createdAt: DateTime.formatIso(DateTime.makeUnsafe(input.nowMs)),
+        durationMs: Math.max(0, Math.round(input.nowMs - input.createdAtMs)),
+        error: input.error,
+      },
+    });
+    if (auditBuffer.length > MAX_AUDIT_ENTRIES) {
+      auditBuffer.length = MAX_AUDIT_ENTRIES;
+    }
+  };
+
+  const recordRequestAudit = (
+    record: PendingRequestRecord,
+    outcome: PhoneDeviceInvokeOutcome,
+    nowMs: number,
+  ) => {
+    if (record.audited) return;
+    record.audited = true;
+    appendAudit({
+      id: record.envelope.requestId,
+      deviceId: record.envelope.deviceId,
+      action: record.envelope.action,
+      status: outcome.status,
+      createdAtMs: record.createdAtMs,
+      nowMs,
+      error: outcome.error ?? null,
+    });
+  };
 
   const pruneOldRequests = (nowMs: number) => {
     for (const [id, record] of requests.entries()) {
       if (record.outcome === null && record.expiresAtMs <= nowMs) {
-        record.outcome = {
+        const outcome: PhoneDeviceInvokeOutcome = {
           status: "expired",
           requestId: record.envelope.requestId,
           deviceId: record.envelope.deviceId,
           error: "Timed out waiting for phone device response.",
         };
+        record.outcome = outcome;
+        recordRequestAudit(record, outcome, nowMs);
       }
       if (nowMs - record.createdAtMs > RESULT_RETENTION_MS) {
         requests.delete(id);
@@ -193,46 +266,64 @@ const make = Effect.gen(function* () {
     platform: device.platform,
     online: (activeStreams.get(device.deviceId)?.size ?? 0) > 0,
     capabilities: device.capabilities,
+    disabledCapabilities: device.disabledCapabilities,
     calendars: device.calendars as ReadonlyArray<PhoneDeviceCalendar>,
     lastSeenAt: device.lastSeenAt,
+  });
+
+  const isCapabilityAllowed = (
+    device: StoredPhoneDevice,
+    capability: PhoneDeviceCapability,
+  ): boolean =>
+    device.capabilities.includes(capability) && !device.disabledCapabilities.includes(capability);
+
+  const failRevokedPendingRequests = Effect.fnUntraced(function* (
+    device: StoredPhoneDevice,
+    nowMs: number,
+  ) {
+    for (const record of requests.values()) {
+      if (record.envelope.deviceId !== device.deviceId || record.outcome !== null) continue;
+      const required = REQUIRED_CAPABILITY_BY_ACTION[record.envelope.action];
+      if (!isCapabilityAllowed(device, required)) {
+        const outcome: PhoneDeviceInvokeOutcome = {
+          status: "failed",
+          requestId: record.envelope.requestId,
+          deviceId: device.deviceId,
+          error: `Device disabled or revoked '${required}' capability.`,
+        };
+        record.outcome = outcome;
+        recordRequestAudit(record, outcome, nowMs);
+        yield* Deferred.succeed(record.waiter, outcome).pipe(Effect.ignore);
+      }
+    }
   });
 
   const register: PhoneDeviceBridgeService["Service"]["register"] = Effect.fn(
     "PhoneDeviceBridgeService.register",
   )(function* (input) {
-    const nowIso = DateTime.formatIso(yield* DateTime.now);
-    const entry: StoredPhoneDevice = {
-      deviceId: input.deviceId,
-      label: input.label,
-      platform: input.platform,
-      capabilities: [...new Set(input.capabilities)],
-      calendars: [...(input.calendars ?? [])],
-      lastSeenAt: nowIso,
-    };
-    yield* devicesLock.withPermits(1)(
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const nowIso = DateTime.formatIso(now);
+    const entry = yield* devicesLock.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* readDevicesUnlocked();
-        const next = [...current.filter((device) => device.deviceId !== input.deviceId), entry];
+        const existing = current.find((device) => device.deviceId === input.deviceId);
+        const nextEntry: StoredPhoneDevice = {
+          deviceId: input.deviceId,
+          label: input.label,
+          platform: input.platform,
+          capabilities: [...new Set(input.capabilities)],
+          disabledCapabilities: existing ? [...existing.disabledCapabilities] : [],
+          calendars: [...(input.calendars ?? [])],
+          lastSeenAt: nowIso,
+        };
+        const next = [...current.filter((device) => device.deviceId !== input.deviceId), nextEntry];
         yield* writeDevicesUnlocked(next);
+        return nextEntry;
       }),
     );
 
-    // Revoking a grant immediately fails queued requests for capabilities no longer granted.
-    const grantedSet = new Set(entry.capabilities);
-    for (const record of requests.values()) {
-      if (record.envelope.deviceId !== input.deviceId || record.outcome !== null) continue;
-      const required = REQUIRED_CAPABILITY_BY_ACTION[record.envelope.action];
-      if (!grantedSet.has(required)) {
-        const outcome: PhoneDeviceInvokeOutcome = {
-          status: "failed",
-          requestId: record.envelope.requestId,
-          deviceId: input.deviceId,
-          error: `Device revoked '${required}' capability.`,
-        };
-        record.outcome = outcome;
-        yield* Deferred.succeed(record.waiter, outcome).pipe(Effect.ignore);
-      }
-    }
+    yield* failRevokedPendingRequests(entry, nowMs);
 
     return toSummary(entry);
   });
@@ -278,6 +369,7 @@ const make = Effect.gen(function* () {
   const submitResult: PhoneDeviceBridgeService["Service"]["submitResult"] = Effect.fn(
     "PhoneDeviceBridgeService.submitResult",
   )(function* (input) {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const record = requests.get(input.requestId);
     if (!record || record.envelope.deviceId !== input.deviceId || record.outcome !== null) {
       return { accepted: false };
@@ -296,6 +388,7 @@ const make = Effect.gen(function* () {
           error: input.error ?? "Phone device failed to execute request.",
         };
     record.outcome = outcome;
+    recordRequestAudit(record, outcome, nowMs);
     yield* Deferred.succeed(record.waiter, outcome).pipe(Effect.ignore);
     return { accepted: true };
   });
@@ -305,6 +398,45 @@ const make = Effect.gen(function* () {
   )(function* () {
     const devices = yield* devicesLock.withPermits(1)(readDevicesUnlocked());
     return devices.map(toSummary);
+  });
+
+  const updateGrants: PhoneDeviceBridgeService["Service"]["updateGrants"] = Effect.fn(
+    "PhoneDeviceBridgeService.updateGrants",
+  )(function* (input) {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const updated = yield* devicesLock.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* readDevicesUnlocked();
+        const existing = current.find((device) => device.deviceId === input.deviceId);
+        if (!existing) {
+          return yield* new PhoneDeviceError({
+            code: "no_device",
+            detail: `Phone device '${input.deviceId}' is not registered.`,
+          });
+        }
+        const nextEntry: StoredPhoneDevice = {
+          ...existing,
+          disabledCapabilities: [...new Set(input.disabledCapabilities)],
+        };
+        const next = current.map((device) =>
+          device.deviceId === input.deviceId ? nextEntry : device,
+        );
+        yield* writeDevicesUnlocked(next);
+        return nextEntry;
+      }),
+    );
+
+    yield* failRevokedPendingRequests(updated, nowMs);
+    return toSummary(updated);
+  });
+
+  const listAuditLogs: PhoneDeviceBridgeService["Service"]["listAuditLogs"] = Effect.fn(
+    "PhoneDeviceBridgeService.listAuditLogs",
+  )(function* () {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    pruneOldRequests(nowMs);
+    pruneOldAudits(nowMs);
+    return auditBuffer.map((record) => record.entry);
   });
 
   const invoke: PhoneDeviceBridgeService["Service"]["invoke"] = Effect.fn(
@@ -319,29 +451,51 @@ const make = Effect.gen(function* () {
     const matching =
       input.deviceId !== undefined
         ? devices.filter((device) => device.deviceId === input.deviceId)
-        : devices.filter((device) => device.capabilities.includes(requiredCapability));
+        : devices.filter((device) => isCapabilityAllowed(device, requiredCapability));
 
     if (matching.length === 0) {
+      const detail =
+        devices.length === 0
+          ? "No paired phone device is registered with this T3 Server."
+          : `No paired phone device allows '${requiredCapability}'. Check mobile app permissions and T3 Server device grants.`;
+      if (input.deviceId !== undefined) {
+        appendAudit({
+          deviceId: input.deviceId,
+          action: input.action,
+          status: "denied",
+          createdAtMs: nowMs,
+          nowMs,
+          error: detail,
+        });
+      }
       return yield* new PhoneDeviceError({
         code: devices.length === 0 ? "no_device" : "capability_denied",
-        detail:
-          devices.length === 0
-            ? "No paired phone device is registered with this T3 Server."
-            : `No paired phone device grants '${requiredCapability}'. Enable it in the T3 Mobile app settings.`,
+        detail,
       });
     }
     if (matching.length > 1) {
       return yield* new PhoneDeviceError({
         code: "ambiguous_device",
-        detail: `Multiple phone devices grant '${requiredCapability}'. Specify deviceId from phone_devices.`,
+        detail: `Multiple phone devices allow '${requiredCapability}'. Specify deviceId from phone_devices.`,
       });
     }
 
     const target = matching[0]!;
-    if (!target.capabilities.includes(requiredCapability)) {
+    if (!isCapabilityAllowed(target, requiredCapability)) {
+      const detail = target.disabledCapabilities.includes(requiredCapability)
+        ? `Capability '${requiredCapability}' is disabled for device '${target.label || target.deviceId}' in T3 Server grants.`
+        : `Device '${target.label || target.deviceId}' has not granted '${requiredCapability}'.`;
+      appendAudit({
+        deviceId: target.deviceId,
+        action: input.action,
+        status: "denied",
+        createdAtMs: nowMs,
+        nowMs,
+        error: detail,
+      });
       return yield* new PhoneDeviceError({
         code: "capability_denied",
-        detail: `Device '${target.label || target.deviceId}' has not granted '${requiredCapability}'.`,
+        detail,
       });
     }
 
@@ -362,6 +516,7 @@ const make = Effect.gen(function* () {
       expiresAtMs,
       waiter,
       outcome: null,
+      audited: false,
     };
     requests.set(requestId, record);
 
@@ -413,6 +568,8 @@ const make = Effect.gen(function* () {
     subscribeRequests,
     submitResult,
     listDevices,
+    updateGrants,
+    listAuditLogs,
     invoke,
     getRequestResult,
   });

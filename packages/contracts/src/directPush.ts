@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
@@ -25,10 +26,24 @@ export const DirectPushSetServiceAccountInput = Schema.Struct({
 });
 export type DirectPushSetServiceAccountInput = typeof DirectPushSetServiceAccountInput.Type;
 
+export const DirectPushDeviceSummary = Schema.Struct({
+  deviceId: TrimmedNonEmptyString,
+  platform: DirectPushPlatform,
+  label: Schema.NullOr(Schema.String),
+  appVersion: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+});
+export type DirectPushDeviceSummary = typeof DirectPushDeviceSummary.Type;
+
 export const DirectPushStatus = Schema.Struct({
   configured: Schema.Boolean,
   projectId: Schema.NullOr(Schema.String),
   deviceCount: Schema.Number,
+  quietWhileActive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  desktopActiveRecently: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  devices: Schema.Array(DirectPushDeviceSummary).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
 });
 export type DirectPushStatus = typeof DirectPushStatus.Type;
 

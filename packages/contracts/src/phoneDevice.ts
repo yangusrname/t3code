@@ -1,5 +1,6 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+import { NonNegativeInt, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
 export const PhoneDeviceCapability = Schema.Literals([
   "calendar.read",
@@ -7,6 +8,8 @@ export const PhoneDeviceCapability = Schema.Literals([
   "contacts.read",
   "location.read",
   "alarms.manage",
+  "clipboard.read",
+  "clipboard.write",
 ]);
 export type PhoneDeviceCapability = typeof PhoneDeviceCapability.Type;
 
@@ -35,6 +38,8 @@ export const PhoneDeviceAction = Schema.Literals([
   "location.current",
   "alarm.create",
   "timer.start",
+  "clipboard.read",
+  "clipboard.write",
 ]);
 export type PhoneDeviceAction = typeof PhoneDeviceAction.Type;
 
@@ -68,10 +73,49 @@ export const PhoneDeviceSummary = Schema.Struct({
   platform: Schema.Literals(["android", "ios"]),
   online: Schema.Boolean,
   capabilities: Schema.Array(PhoneDeviceCapability),
+  disabledCapabilities: Schema.Array(PhoneDeviceCapability).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   calendars: Schema.Array(PhoneDeviceCalendar),
   lastSeenAt: Schema.String,
 });
 export type PhoneDeviceSummary = typeof PhoneDeviceSummary.Type;
+
+export const PhoneDeviceListResult = Schema.Struct({
+  devices: Schema.Array(PhoneDeviceSummary),
+});
+export type PhoneDeviceListResult = typeof PhoneDeviceListResult.Type;
+
+export const PhoneDeviceUpdateGrantsInput = Schema.Struct({
+  deviceId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  disabledCapabilities: Schema.Array(PhoneDeviceCapability),
+});
+export type PhoneDeviceUpdateGrantsInput = typeof PhoneDeviceUpdateGrantsInput.Type;
+
+export const PhoneDeviceAuditStatus = Schema.Literals([
+  "completed",
+  "pending",
+  "failed",
+  "expired",
+  "denied",
+]);
+export type PhoneDeviceAuditStatus = typeof PhoneDeviceAuditStatus.Type;
+
+export const PhoneDeviceAuditEntry = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  deviceId: TrimmedNonEmptyString,
+  action: PhoneDeviceAction,
+  status: PhoneDeviceAuditStatus,
+  createdAt: Schema.String,
+  durationMs: NonNegativeInt,
+  error: Schema.NullOr(Schema.String),
+});
+export type PhoneDeviceAuditEntry = typeof PhoneDeviceAuditEntry.Type;
+
+export const PhoneDeviceAuditLogsResult = Schema.Struct({
+  entries: Schema.Array(PhoneDeviceAuditEntry),
+});
+export type PhoneDeviceAuditLogsResult = typeof PhoneDeviceAuditLogsResult.Type;
 
 export const PhoneDeviceInvokeOutcome = Schema.Struct({
   status: Schema.Literals(["completed", "pending", "failed", "expired"]),

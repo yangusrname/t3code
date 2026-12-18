@@ -260,7 +260,14 @@ export type DetailRoutes = AddProjectRoutes & {
   ThreadArrangement: undefined;
   PersonalAgentHub: {
     readonly environmentId: EnvironmentId;
-    readonly initialTab?: "overview" | "soul" | "memory" | "files";
+    readonly initialTab?:
+      | "overview"
+      | "soul"
+      | "memory"
+      | "files"
+      | "skills"
+      | "automations"
+      | "devices";
   };
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */

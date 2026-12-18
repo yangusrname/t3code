@@ -40,6 +40,7 @@ import * as ServerSettings from "../serverSettings.ts";
 const SERVICE_ACCOUNT_SECRET_NAME = "direct-push-fcm-service-account.json";
 const DEVICES_FILENAME = "direct-push-devices.json";
 const TOKEN_CACHE_TTL_MS = 50 * 60 * 1000;
+const DESKTOP_ACTIVE_WINDOW_MS = 60_000;
 
 const StoredPushDevice = Schema.Struct({
   deviceId: Schema.String,
@@ -68,6 +69,7 @@ export interface DirectPushAlertInput {
   readonly threadId?: ThreadId | null;
   readonly deepLink?: string | null;
   readonly collapseKey?: string | null;
+  readonly priority?: "routine" | "urgent" | undefined;
 }
 
 export class DirectPushService extends Context.Service<
@@ -91,6 +93,7 @@ export class DirectPushService extends Context.Service<
       readonly deviceId: string;
       readonly requestId: string;
     }) => Effect.Effect<boolean>;
+    readonly recordDesktopActivity: () => Effect.Effect<void>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/push/DirectPushService") {}
@@ -121,8 +124,16 @@ const make = Effect.gen(function* () {
   const devicesPath = path.join(config.stateDir, DEVICES_FILENAME);
   const devicesLock = Semaphore.makeUnsafe(1);
   const tokenCacheRef = yield* Ref.make<CachedAccessToken | null>(null);
+  const lastDesktopActiveAtRef = yield* Ref.make<number | null>(null);
   const notifiedTerminalRuns = new Set<string>();
   const notifiedPendingRequests = new Set<string>();
+
+  const isDesktopActiveRecently = Effect.fnUntraced(function* () {
+    const lastActiveMs = yield* Ref.get(lastDesktopActiveAtRef);
+    if (lastActiveMs === null) return false;
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    return nowMs - lastActiveMs <= DESKTOP_ACTIVE_WINDOW_MS;
+  });
 
   const readDevicesUnlocked = Effect.fnUntraced(function* () {
     const exists = yield* fs.exists(devicesPath).pipe(Effect.orElseSucceed(() => false));
@@ -285,12 +296,25 @@ const make = Effect.gen(function* () {
   });
 
   const buildStatus = Effect.fnUntraced(function* () {
-    const accountOption = yield* loadServiceAccount();
-    const devices = yield* devicesLock.withPermits(1)(readDevicesUnlocked());
+    const [accountOption, devices, settings, desktopActiveRecently] = yield* Effect.all([
+      loadServiceAccount(),
+      devicesLock.withPermits(1)(readDevicesUnlocked()),
+      serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null)),
+      isDesktopActiveRecently(),
+    ]);
     return {
       configured: Option.isSome(accountOption),
       projectId: Option.isSome(accountOption) ? accountOption.value.project_id : null,
       deviceCount: devices.length,
+      quietWhileActive: settings?.personalAgent.quietPushWhileActive ?? true,
+      desktopActiveRecently,
+      devices: devices.map((device) => ({
+        deviceId: device.deviceId,
+        platform: device.platform,
+        label: device.label,
+        appVersion: device.appVersion,
+        updatedAt: device.updatedAt,
+      })),
     } satisfies DirectPushStatus;
   });
 
@@ -382,6 +406,15 @@ const make = Effect.gen(function* () {
   const sendAlert: DirectPushService["Service"]["sendAlert"] = Effect.fn(
     "DirectPushService.sendAlert",
   )(function* (input) {
+    if ((input.priority ?? "routine") === "routine") {
+      const [settings, activeRecently] = yield* Effect.all([
+        serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null)),
+        isDesktopActiveRecently(),
+      ]);
+      if (settings?.personalAgent.quietPushWhileActive === true && activeRecently) {
+        return { sent: 0, pruned: 0 };
+      }
+    }
     const devices = yield* devicesLock.withPermits(1)(readDevicesUnlocked());
     if (devices.length === 0) return { sent: 0, pruned: 0 };
     const environmentId = yield* serverEnvironment.getEnvironmentId;
@@ -415,7 +448,15 @@ const make = Effect.gen(function* () {
     return yield* sendAlert({
       title: "T3 Code",
       message: "Direct FCM push notifications are connected.",
+      priority: "urgent",
     });
+  });
+
+  const recordDesktopActivity: DirectPushService["Service"]["recordDesktopActivity"] = Effect.fn(
+    "DirectPushService.recordDesktopActivity",
+  )(function* () {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    yield* Ref.set(lastDesktopActiveAtRef, nowMs);
   });
 
   const wakeDevice: DirectPushService["Service"]["wakeDevice"] = Effect.fn(
@@ -466,6 +507,7 @@ const make = Effect.gen(function* () {
         title,
         message,
         threadId: event.threadId,
+        priority: "routine",
       });
       return;
     }
@@ -490,6 +532,7 @@ const make = Effect.gen(function* () {
           ? "An agent is waiting for your approval to continue."
           : "An agent asked a question and is waiting for your reply.",
         threadId: event.threadId,
+        priority: "urgent",
       });
     }
   });
@@ -516,6 +559,7 @@ const make = Effect.gen(function* () {
     sendTest,
     sendAlert,
     wakeDevice,
+    recordDesktopActivity,
     start,
   });
 });

@@ -477,6 +477,12 @@ const T3_MCP_TOOL_DEFINITIONS = {
   phone_location: tool(["Read", "Reading", "Read", "phone location"], "device", "device"),
   phone_alarm_create: tool(["Set", "Setting", "Set", "a phone alarm"], "device", "device"),
   phone_timer_start: tool(["Start", "Starting", "Started", "a phone timer"], "device", "device"),
+  phone_clipboard_read: tool(["Read", "Reading", "Read", "phone clipboard"], "device", "device"),
+  phone_clipboard_write: tool(
+    ["Write", "Writing", "Wrote", "to phone clipboard"],
+    "device",
+    "device",
+  ),
   phone_request_result: tool(
     ["Check", "Checking", "Checked", "a phone device request"],
     "device",

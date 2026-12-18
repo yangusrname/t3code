@@ -568,9 +568,16 @@ const make = Effect.gen(function* () {
       activeThreadId !== null
         ? threads.getThreadSnapshot(activeThreadId).pipe(Effect.option)
         : Effect.succeedNone,
-      directPush
-        .getStatus()
-        .pipe(Effect.orElseSucceed(() => ({ configured: false, projectId: null, deviceCount: 0 }))),
+      directPush.getStatus().pipe(
+        Effect.orElseSucceed(() => ({
+          configured: false,
+          projectId: null,
+          deviceCount: 0,
+          quietWhileActive: false,
+          desktopActiveRecently: false,
+          devices: [],
+        })),
+      ),
       phoneDevices.listDevices(),
     ]);
 

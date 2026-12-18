@@ -1597,6 +1597,72 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:list-personal-agent-thread-deliverables",
       tag: WS_METHODS.personalAgentListThreadDeliverables,
     }),
+    personalAgentSkills: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-skills",
+      tag: WS_METHODS.personalAgentListSkills,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentSkills: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-skills",
+      tag: WS_METHODS.personalAgentListSkills,
+    }),
+    personalAgentSkillDetail: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-skill-detail",
+      tag: WS_METHODS.personalAgentGetSkill,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-skill",
+      tag: WS_METHODS.personalAgentGetSkill,
+    }),
+    togglePersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:toggle-personal-agent-skill",
+      tag: WS_METHODS.personalAgentToggleSkill,
+    }),
+    savePersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-personal-agent-skill",
+      tag: WS_METHODS.personalAgentSaveSkill,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    setPersonalAgentSkillLock: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-personal-agent-skill-lock",
+      tag: WS_METHODS.personalAgentSetSkillLock,
+    }),
+    personalAgentAutomations: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-automations",
+      tag: WS_METHODS.personalAgentListAutomations,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentAutomations: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-automations",
+      tag: WS_METHODS.personalAgentListAutomations,
+    }),
+    upsertPersonalAgentHermesCron: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:upsert-personal-agent-hermes-cron",
+      tag: WS_METHODS.personalAgentUpsertHermesCron,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    togglePersonalAgentHermesCron: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:toggle-personal-agent-hermes-cron",
+      tag: WS_METHODS.personalAgentToggleHermesCron,
+    }),
+    runPersonalAgentHermesCronNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:run-personal-agent-hermes-cron-now",
+      tag: WS_METHODS.personalAgentRunHermesCronNow,
+    }),
+    deletePersonalAgentHermesCron: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:delete-personal-agent-hermes-cron",
+      tag: WS_METHODS.personalAgentDeleteHermesCron,
+    }),
+    personalAgentBriefings: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-briefings",
+      tag: WS_METHODS.personalAgentListBriefings,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentBriefings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-briefings",
+      tag: WS_METHODS.personalAgentListBriefings,
+    }),
     registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:direct-push-register",
       tag: WS_METHODS.directPushRegisterDevice,
@@ -1635,6 +1701,29 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:phone-device-requests",
       tag: WS_METHODS.phoneDeviceSubscribeRequests,
       idleTtlMs: 0,
+    }),
+    phoneDevices: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:phone-devices",
+      tag: WS_METHODS.phoneDeviceListDevices,
+      staleTimeMs: 5_000,
+    }),
+    listPhoneDevices: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-phone-devices",
+      tag: WS_METHODS.phoneDeviceListDevices,
+    }),
+    updatePhoneDeviceGrants: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-phone-device-grants",
+      tag: WS_METHODS.phoneDeviceUpdateGrants,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    phoneDeviceAuditLogs: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:phone-device-audit-logs",
+      tag: WS_METHODS.phoneDeviceListAuditLogs,
+      staleTimeMs: 5_000,
+    }),
+    listPhoneDeviceAuditLogs: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-phone-device-audit-logs",
+      tag: WS_METHODS.phoneDeviceListAuditLogs,
     }),
     databaseStorage,
     databaseCompactionRecommendations,

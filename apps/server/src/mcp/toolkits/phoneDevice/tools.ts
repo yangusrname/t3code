@@ -124,6 +124,30 @@ const PhoneTimerStartTool = Tool.make("phone_timer_start", {
   .annotate(Tool.Title, "Start phone timer")
   .annotate(Tool.Destructive, false);
 
+const PhoneClipboardReadTool = Tool.make("phone_clipboard_read", {
+  ...shared,
+  description: "Read the current text contents of the user's paired phone clipboard.",
+  parameters: Schema.Struct({
+    deviceId: Schema.optionalKey(Schema.String),
+  }),
+  success: PhoneDeviceInvokeOutcome,
+})
+  .annotate(Tool.Title, "Read phone clipboard")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+
+const PhoneClipboardWriteTool = Tool.make("phone_clipboard_write", {
+  ...shared,
+  description: "Write text to the user's paired phone clipboard.",
+  parameters: Schema.Struct({
+    text: Schema.String.annotate({ description: "Text to copy onto the phone clipboard." }),
+    deviceId: Schema.optionalKey(Schema.String),
+  }),
+  success: PhoneDeviceInvokeOutcome,
+})
+  .annotate(Tool.Title, "Write phone clipboard")
+  .annotate(Tool.Destructive, false);
+
 const PhoneRequestResultTool = Tool.make("phone_request_result", {
   ...shared,
   description: "Check the status and result of an earlier pending phone device request.",
@@ -145,5 +169,7 @@ export const PhoneDeviceToolkit = Toolkit.make(
   PhoneLocationTool,
   PhoneAlarmCreateTool,
   PhoneTimerStartTool,
+  PhoneClipboardReadTool,
+  PhoneClipboardWriteTool,
   PhoneRequestResultTool,
 );

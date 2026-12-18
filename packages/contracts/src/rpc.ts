@@ -1,10 +1,13 @@
 import {
+  PhoneDeviceAuditLogsResult,
   PhoneDeviceError,
+  PhoneDeviceListResult,
   PhoneDeviceRegisterInput,
   PhoneDeviceRequestEnvelope,
   PhoneDeviceSubmitResultInput,
   PhoneDeviceSubscribeInput,
   PhoneDeviceSummary,
+  PhoneDeviceUpdateGrantsInput,
 } from "./phoneDevice.ts";
 import {
   DirectPushDeviceRegistrationInput,
@@ -36,8 +39,20 @@ import {
   PersonalAgentSoulDocument,
   PersonalAgentUpdateSettingsInput,
   PersonalAgentUpsertMemoryEntryInput,
+  PersonalAutomationsListResult,
+  PersonalBriefingsListResult,
   PersonalFileListInput,
   PersonalFileListResult,
+  PersonalHermesCronIdInput,
+  PersonalHermesCronRunResult,
+  PersonalHermesCronToggleInput,
+  PersonalHermesCronUpsertInput,
+  PersonalSkillDetail,
+  PersonalSkillGetInput,
+  PersonalSkillLockInput,
+  PersonalSkillSaveInput,
+  PersonalSkillsListResult,
+  PersonalSkillToggleInput,
   PersonalThreadDeliverablesInput,
   PersonalThreadDeliverablesResult,
 } from "./personalAgentHub.ts";
@@ -749,6 +764,17 @@ export const WS_METHODS = {
   personalAgentDistillThreadToMemory: "personalAgent.distillThreadToMemory",
   personalAgentListFiles: "personalAgent.listFiles",
   personalAgentListThreadDeliverables: "personalAgent.listThreadDeliverables",
+  personalAgentListSkills: "personalAgent.listSkills",
+  personalAgentGetSkill: "personalAgent.getSkill",
+  personalAgentToggleSkill: "personalAgent.toggleSkill",
+  personalAgentSaveSkill: "personalAgent.saveSkill",
+  personalAgentSetSkillLock: "personalAgent.setSkillLock",
+  personalAgentListAutomations: "personalAgent.listAutomations",
+  personalAgentUpsertHermesCron: "personalAgent.upsertHermesCron",
+  personalAgentToggleHermesCron: "personalAgent.toggleHermesCron",
+  personalAgentRunHermesCronNow: "personalAgent.runHermesCronNow",
+  personalAgentDeleteHermesCron: "personalAgent.deleteHermesCron",
+  personalAgentListBriefings: "personalAgent.listBriefings",
   directPushRegisterDevice: "directPush.registerDevice",
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
@@ -757,6 +783,9 @@ export const WS_METHODS = {
   phoneDeviceRegister: "phoneDevice.register",
   phoneDeviceSubscribeRequests: "phoneDevice.subscribeRequests",
   phoneDeviceSubmitResult: "phoneDevice.submitResult",
+  phoneDeviceListDevices: "phoneDevice.listDevices",
+  phoneDeviceUpdateGrants: "phoneDevice.updateGrants",
+  phoneDeviceListAuditLogs: "phoneDevice.listAuditLogs",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -1493,6 +1522,72 @@ const WsPersonalAgentListThreadDeliverablesRpc = Rpc.make(
   },
 );
 
+const WsPersonalAgentListSkillsRpc = Rpc.make(WS_METHODS.personalAgentListSkills, {
+  payload: Schema.Struct({}),
+  success: PersonalSkillsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetSkillRpc = Rpc.make(WS_METHODS.personalAgentGetSkill, {
+  payload: PersonalSkillGetInput,
+  success: PersonalSkillDetail,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentToggleSkillRpc = Rpc.make(WS_METHODS.personalAgentToggleSkill, {
+  payload: PersonalSkillToggleInput,
+  success: PersonalSkillsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSaveSkillRpc = Rpc.make(WS_METHODS.personalAgentSaveSkill, {
+  payload: PersonalSkillSaveInput,
+  success: PersonalSkillDetail,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSetSkillLockRpc = Rpc.make(WS_METHODS.personalAgentSetSkillLock, {
+  payload: PersonalSkillLockInput,
+  success: PersonalSkillDetail,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListAutomationsRpc = Rpc.make(WS_METHODS.personalAgentListAutomations, {
+  payload: Schema.Struct({}),
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUpsertHermesCronRpc = Rpc.make(WS_METHODS.personalAgentUpsertHermesCron, {
+  payload: PersonalHermesCronUpsertInput,
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentToggleHermesCronRpc = Rpc.make(WS_METHODS.personalAgentToggleHermesCron, {
+  payload: PersonalHermesCronToggleInput,
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentRunHermesCronNowRpc = Rpc.make(WS_METHODS.personalAgentRunHermesCronNow, {
+  payload: PersonalHermesCronIdInput,
+  success: PersonalHermesCronRunResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentDeleteHermesCronRpc = Rpc.make(WS_METHODS.personalAgentDeleteHermesCron, {
+  payload: PersonalHermesCronIdInput,
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListBriefingsRpc = Rpc.make(WS_METHODS.personalAgentListBriefings, {
+  payload: Schema.Struct({}),
+  success: PersonalBriefingsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
 const WsDirectPushRegisterDeviceRpc = Rpc.make(WS_METHODS.directPushRegisterDevice, {
   payload: DirectPushDeviceRegistrationInput,
   success: DirectPushStatus,
@@ -1539,6 +1634,24 @@ const WsPhoneDeviceSubscribeRequestsRpc = Rpc.make(WS_METHODS.phoneDeviceSubscri
 const WsPhoneDeviceSubmitResultRpc = Rpc.make(WS_METHODS.phoneDeviceSubmitResult, {
   payload: PhoneDeviceSubmitResultInput,
   success: Schema.Struct({ accepted: Schema.Boolean }),
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceListDevicesRpc = Rpc.make(WS_METHODS.phoneDeviceListDevices, {
+  payload: Schema.Struct({}),
+  success: PhoneDeviceListResult,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceUpdateGrantsRpc = Rpc.make(WS_METHODS.phoneDeviceUpdateGrants, {
+  payload: PhoneDeviceUpdateGrantsInput,
+  success: PhoneDeviceSummary,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceListAuditLogsRpc = Rpc.make(WS_METHODS.phoneDeviceListAuditLogs, {
+  payload: Schema.Struct({}),
+  success: PhoneDeviceAuditLogsResult,
   error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
 });
 
@@ -3059,6 +3172,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsPersonalAgentDistillThreadToMemoryRpc,
   WsPersonalAgentListFilesRpc,
   WsPersonalAgentListThreadDeliverablesRpc,
+  WsPersonalAgentListSkillsRpc,
+  WsPersonalAgentGetSkillRpc,
+  WsPersonalAgentToggleSkillRpc,
+  WsPersonalAgentSaveSkillRpc,
+  WsPersonalAgentSetSkillLockRpc,
+  WsPersonalAgentListAutomationsRpc,
+  WsPersonalAgentUpsertHermesCronRpc,
+  WsPersonalAgentToggleHermesCronRpc,
+  WsPersonalAgentRunHermesCronNowRpc,
+  WsPersonalAgentDeleteHermesCronRpc,
+  WsPersonalAgentListBriefingsRpc,
   WsDirectPushRegisterDeviceRpc,
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,
@@ -3067,6 +3191,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsPhoneDeviceRegisterRpc,
   WsPhoneDeviceSubscribeRequestsRpc,
   WsPhoneDeviceSubmitResultRpc,
+  WsPhoneDeviceListDevicesRpc,
+  WsPhoneDeviceUpdateGrantsRpc,
+  WsPhoneDeviceListAuditLogsRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

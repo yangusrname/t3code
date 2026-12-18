@@ -24,6 +24,8 @@ const VALID_CAPABILITIES = new Set<PhoneDeviceCapability>([
   "contacts.read",
   "location.read",
   "alarms.manage",
+  "clipboard.read",
+  "clipboard.write",
 ]);
 
 function readNativeCapabilities(): NativeCapabilitiesSnapshot {

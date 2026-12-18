@@ -177,6 +177,9 @@ function makeServiceLayer(options: {
         configured: true,
         projectId: "proj-fcm",
         deviceCount: 1,
+        quietWhileActive: true,
+        desktopActiveRecently: false,
+        devices: [],
       }),
   } as unknown as DirectPushService.DirectPushService["Service"]);
   const phoneLayer = Layer.succeed(PhoneDeviceBridgeService.PhoneDeviceBridgeService, {
@@ -188,6 +191,7 @@ function makeServiceLayer(options: {
           platform: "android",
           online: true,
           capabilities: [],
+          disabledCapabilities: [],
           calendars: [],
           lastSeenAt: "2026-12-18T10:00:00.000Z",
         },
@@ -197,6 +201,7 @@ function makeServiceLayer(options: {
           platform: "ios",
           online: false,
           capabilities: [],
+          disabledCapabilities: [],
           calendars: [],
           lastSeenAt: "2026-12-17T10:00:00.000Z",
         },

@@ -24,7 +24,6 @@ import {
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import hermesLogo from "../mcp/logos/hermes.png";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -36,11 +35,13 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { PersonalAutomationsTab } from "./PersonalAutomationsTab";
+import { PersonalDevicesTab } from "./PersonalDevicesTab";
 import { PersonalFilesTab } from "./PersonalFilesTab";
 import { PersonalMemoryTab } from "./PersonalMemoryTab";
 import { PersonalOverviewTab } from "./PersonalOverviewTab";
+import { PersonalSkillsTab } from "./PersonalSkillsTab";
 import { PersonalSoulTab } from "./PersonalSoulTab";
-import { PersonalUpcomingModuleCard } from "./PersonalUpcomingModuleCard";
 import type { PersonalAgentHubSearch, PersonalAgentHubTab } from "./personalAgentHub.logic";
 
 export function PersonalAgentHubPage() {
@@ -120,15 +121,14 @@ export function PersonalAgentHubPage() {
     readonly id: PersonalAgentHubTab;
     readonly label: string;
     readonly icon: typeof SlidersHorizontalIcon;
-    readonly upcoming?: boolean;
   }> = [
     { id: "overview", label: gt`Overview & Settings`, icon: SlidersHorizontalIcon },
     { id: "soul", label: gt`Soul (SOUL.md)`, icon: BotIcon },
     { id: "memory", label: gt`Memory & Profile`, icon: BrainIcon },
     { id: "files", label: gt`Files & Deliverables`, icon: FolderOpenIcon },
-    { id: "skills", label: gt`Skills`, icon: WrenchIcon, upcoming: true },
-    { id: "automations", label: gt`Automations`, icon: CalendarClockIcon, upcoming: true },
-    { id: "devices", label: gt`Devices & Push`, icon: SmartphoneIcon, upcoming: true },
+    { id: "skills", label: gt`Skills`, icon: WrenchIcon },
+    { id: "automations", label: gt`Automations`, icon: CalendarClockIcon },
+    { id: "devices", label: gt`Devices & Push`, icon: SmartphoneIcon },
   ];
 
   const activeNavItem = navItems.find((item) => item.id === activeTab) ?? navItems[0]!;
@@ -251,11 +251,6 @@ export function PersonalAgentHubPage() {
                         <Icon aria-hidden className="size-4 shrink-0" />
                         <span className="truncate">{item.label}</span>
                       </span>
-                      {item.upcoming ? (
-                        <Badge size="sm" variant="outline">
-                          {gt`Soon`}
-                        </Badge>
-                      ) : null}
                     </button>
                   </li>
                 );
@@ -301,12 +296,12 @@ export function PersonalAgentHubPage() {
               <PersonalMemoryTab key={environmentId} environmentId={environmentId} />
             ) : activeTab === "files" ? (
               <PersonalFilesTab key={environmentId} environmentId={environmentId} />
+            ) : activeTab === "skills" ? (
+              <PersonalSkillsTab key={environmentId} environmentId={environmentId} />
+            ) : activeTab === "automations" ? (
+              <PersonalAutomationsTab key={environmentId} environmentId={environmentId} />
             ) : (
-              <PersonalUpcomingModuleCard
-                tab={activeTab}
-                capabilities={overviewQuery.data?.capabilities ?? null}
-                overview={overviewQuery.data}
-              />
+              <PersonalDevicesTab key={environmentId} environmentId={environmentId} />
             )}
           </main>
         </div>

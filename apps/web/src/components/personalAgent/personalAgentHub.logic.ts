@@ -51,6 +51,20 @@ export function formatPersonalTimestamp(mtimeMs: number): string {
   });
 }
 
+export function formatPersonalIsoTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms) || ms <= 0) return iso;
+  return formatPersonalTimestamp(ms);
+}
+
+export function formatPersonalDuration(durationMs: number): string {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return "0 ms";
+  if (durationMs < 1000) return `${Math.round(durationMs)} ms`;
+  const seconds = durationMs / 1000;
+  return seconds >= 10 ? `${Math.round(seconds)} s` : `${Math.round(seconds * 10) / 10} s`;
+}
+
 export function parseAllowedFileRootsInput(text: string): ReadonlyArray<string> {
   const seen = new Set<string>();
   const roots: string[] = [];

@@ -108,6 +108,12 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.personalAgentGetMemory]: AuthOrchestrationReadScope,
   [WS_METHODS.personalAgentListFiles]: AuthFilesystemReadScope,
   [WS_METHODS.personalAgentListThreadDeliverables]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListSkills]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetSkill]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListAutomations]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListBriefings]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneDeviceListDevices]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneDeviceListAuditLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.toolsList]: AuthOrchestrationReadScope,
   // Other agents' configs can name private URLs and commands; only someone who manages agents sees them.
   [WS_METHODS.toolsAgentMcpServers]: AuthProvidersManageScope,

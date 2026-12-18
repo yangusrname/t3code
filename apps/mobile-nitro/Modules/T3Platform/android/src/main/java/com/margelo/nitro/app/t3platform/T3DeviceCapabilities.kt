@@ -2,6 +2,8 @@ package com.margelo.nitro.app.t3platform
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -9,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
@@ -17,10 +21,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.util.TimeZone
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Native Android device capability executor for T3 Server's `phone_*` MCP tools:
- * Calendar (read/write), Contacts (search), Location (last known/current), and Alarms/Timers.
+ * Calendar (read/write), Contacts (search), Location (last known/current),
+ * Alarms/Timers, and Clipboard (read/write).
  */
 object T3DeviceCapabilities {
   private const val MAX_CALENDAR_RANGE_MS = 31L * 24L * 60L * 60L * 1000L
@@ -42,6 +50,8 @@ object T3DeviceCapabilities {
     if (canReadContacts) capabilities.put("contacts.read")
     if (canReadLocation) capabilities.put("location.read")
     capabilities.put("alarms.manage")
+    capabilities.put("clipboard.read")
+    capabilities.put("clipboard.write")
 
     val calendars = if (canReadCalendar) listCalendarsArray(context) else JSONArray()
     return JSONObject().apply {
@@ -79,6 +89,8 @@ object T3DeviceCapabilities {
       }
       "alarm.create" -> createAlarm(context, args).toString()
       "timer.start" -> startTimer(context, args).toString()
+      "clipboard.read" -> readClipboard(context).toString()
+      "clipboard.write" -> writeClipboard(context, args).toString()
       else -> throw IllegalArgumentException("Unsupported phone device action: $action")
     }
   }
@@ -362,6 +374,69 @@ object T3DeviceCapabilities {
       put("seconds", seconds)
       if (message.isNotEmpty()) put("message", message)
     }
+  }
+
+  private fun clipboardManager(context: Context): ClipboardManager =
+    context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      ?: throw IllegalStateException("ClipboardManager unavailable.")
+
+  private fun readClipboard(context: Context): JSONObject {
+    val text = runOnMainThread {
+      val clipboard = clipboardManager(context)
+      runCatching {
+        val clip = clipboard.primaryClip
+        if (clip != null && clip.itemCount > 0) {
+          val item: ClipData.Item? = clip.getItemAt(0)
+          val coerced: CharSequence? = item?.coerceToText(context)
+          coerced?.toString() ?: ""
+        } else {
+          ""
+        }
+      }.getOrDefault("")
+    }
+    return JSONObject().apply {
+      put("text", text)
+      put("hasText", text.isNotEmpty())
+    }
+  }
+
+  private fun writeClipboard(context: Context, args: JSONObject): JSONObject {
+    if (!args.has("text") || args.isNull("text")) {
+      throw IllegalArgumentException("Missing text")
+    }
+    val text = args.optString("text", "")
+    val label = if (args.isNull("label")) "T3 Code" else args.optString("label", "T3 Code")
+    runOnMainThread {
+      clipboardManager(context).setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+    return JSONObject().apply {
+      put("written", true)
+      put("length", text.length)
+    }
+  }
+
+  private fun <T> runOnMainThread(block: () -> T): T {
+    val mainLooper = Looper.getMainLooper()
+    if (Looper.myLooper() == mainLooper) {
+      return block()
+    }
+    val resultRef = AtomicReference<Result<T>?>(null)
+    val latch = CountDownLatch(1)
+    Handler(mainLooper).post {
+      try {
+        resultRef.set(Result.success(block()))
+      } catch (t: Throwable) {
+        resultRef.set(Result.failure(t))
+      } finally {
+        latch.countDown()
+      }
+    }
+    if (!latch.await(2, TimeUnit.SECONDS)) {
+      throw IllegalStateException("Timed out waiting for main looper for clipboard operation.")
+    }
+    val result = resultRef.get()
+      ?: throw IllegalStateException("Clipboard operation completed without a result.")
+    return result.getOrThrow()
   }
 
   private fun parseIsoMillis(raw: String): Long =

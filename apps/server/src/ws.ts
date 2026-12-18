@@ -315,6 +315,8 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
 import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
+import * as PersonalAutomationsService from "./personalAgent/PersonalAutomationsService.ts";
+import * as PersonalSkillsService from "./personalAgent/PersonalSkillsService.ts";
 import * as DirectPushService from "./push/DirectPushService.ts";
 import * as PhoneDeviceBridgeService from "./phoneDevice/PhoneDeviceBridgeService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -2833,6 +2835,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
+      const directPushOpt = yield* Effect.serviceOption(DirectPushService.DirectPushService);
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -2864,6 +2867,13 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
                 RpcClientId.make(metadata.client.id),
                 input,
               ),
+            ),
+            Effect.andThen(
+              Option.isSome(directPushOpt) &&
+                input.clientKind !== "mobile" &&
+                (input.visible || input.focused || input.recentlyInteracted)
+                ? directPushOpt.value.recordDesktopActivity()
+                : Effect.void,
             ),
           ),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
@@ -3471,6 +3481,8 @@ const layerWsRpc = (
         const triage = yield* TriageService.TriageService;
         const personalAgent = yield* PersonalAgentService.PersonalAgentService;
         const personalAgentHub = yield* PersonalAgentHubService.PersonalAgentHubService;
+        const personalSkills = yield* PersonalSkillsService.PersonalSkillsService;
+        const personalAutomations = yield* PersonalAutomationsService.PersonalAutomationsService;
         const directPush = yield* DirectPushService.DirectPushService;
         const phoneDeviceBridge = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
         const hostResources = yield* HostResources.HostResources;
@@ -4387,6 +4399,22 @@ const layerWsRpc = (
           [WS_METHODS.personalAgentListFiles]: (input) => personalAgentHub.listFiles(input),
           [WS_METHODS.personalAgentListThreadDeliverables]: (input) =>
             personalAgentHub.listThreadDeliverables(input),
+          [WS_METHODS.personalAgentListSkills]: (_input) => personalSkills.listSkills(),
+          [WS_METHODS.personalAgentGetSkill]: (input) => personalSkills.getSkill(input),
+          [WS_METHODS.personalAgentToggleSkill]: (input) => personalSkills.toggleSkill(input),
+          [WS_METHODS.personalAgentSaveSkill]: (input) => personalSkills.saveSkill(input),
+          [WS_METHODS.personalAgentSetSkillLock]: (input) => personalSkills.setSkillLock(input),
+          [WS_METHODS.personalAgentListAutomations]: (_input) =>
+            personalAutomations.listAutomations(),
+          [WS_METHODS.personalAgentUpsertHermesCron]: (input) =>
+            personalAutomations.upsertHermesCron(input),
+          [WS_METHODS.personalAgentToggleHermesCron]: (input) =>
+            personalAutomations.toggleHermesCron(input),
+          [WS_METHODS.personalAgentRunHermesCronNow]: (input) =>
+            personalAutomations.runHermesCronNow(input),
+          [WS_METHODS.personalAgentDeleteHermesCron]: (input) =>
+            personalAutomations.deleteHermesCron(input),
+          [WS_METHODS.personalAgentListBriefings]: (_input) => personalAutomations.listBriefings(),
           [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
           [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
           [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),
@@ -4396,6 +4424,11 @@ const layerWsRpc = (
           [WS_METHODS.phoneDeviceSubscribeRequests]: (input) =>
             phoneDeviceBridge.subscribeRequests(input.deviceId),
           [WS_METHODS.phoneDeviceSubmitResult]: (input) => phoneDeviceBridge.submitResult(input),
+          [WS_METHODS.phoneDeviceListDevices]: (_input) =>
+            phoneDeviceBridge.listDevices().pipe(Effect.map((devices) => ({ devices }))),
+          [WS_METHODS.phoneDeviceUpdateGrants]: (input) => phoneDeviceBridge.updateGrants(input),
+          [WS_METHODS.phoneDeviceListAuditLogs]: (_input) =>
+            phoneDeviceBridge.listAuditLogs().pipe(Effect.map((entries) => ({ entries }))),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
           [WS_METHODS.cloudInstallRelayClient]: (_input) =>

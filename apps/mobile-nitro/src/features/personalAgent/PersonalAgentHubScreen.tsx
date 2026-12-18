@@ -21,7 +21,14 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
-import { Text, TextInput, type TextInputRef, View } from "nitro-ui-renderer";
+import {
+  ScrollView,
+  ScrollViewContent,
+  Text,
+  TextInput,
+  type TextInputRef,
+  View,
+} from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
@@ -41,52 +48,14 @@ import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, dismissKeyboard, impactHaptic } from "../../ui/uikit.ts";
 import { shareRemoteFileUrl } from "../files/FilePreviews.tsx";
 import { Note, SettingsPage, ToggleRow } from "../settings/controls.tsx";
+import { PersonalAgentAutomationsTab } from "./PersonalAgentAutomationsTab.tsx";
+import { PersonalAgentDevicesTab } from "./PersonalAgentDevicesTab.tsx";
+import { Hairline, HubErrorCard, HubLoadingCard } from "./PersonalAgentHubShared.tsx";
+import { PersonalAgentSkillsTab } from "./PersonalAgentSkillsTab.tsx";
 
-type HubTab = "overview" | "soul" | "memory" | "files";
+type HubTab = "overview" | "soul" | "memory" | "files" | "skills" | "automations" | "devices";
 
 const isPersonalAgentHubError = Schema.is(PersonalAgentHubError);
-
-function Hairline() {
-  const theme = useTheme();
-  return <View layout={{ height: 1 }} style={{ background: theme.borderSubtle }} />;
-}
-
-function HubLoadingCard({ label }: { readonly label: string }) {
-  const theme = useTheme();
-  return (
-    <View
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-        paddingTop: 32,
-        paddingBottom: 32,
-      }}
-    >
-      <ActivityIndicator layout={{ width: 20, height: 20 }} />
-      <Text fontSize={14} color={theme.secondary}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function HubErrorCard(props: {
-  readonly title: string;
-  readonly detail: string;
-  readonly onRetry: () => void;
-}) {
-  const theme = useTheme();
-  const m = useMessages();
-  return (
-    <GroupedSection title={props.title}>
-      <GroupedRow title={props.detail} tint={theme.danger} />
-      <Hairline />
-      <GroupedRow icon="arrow.clockwise" title={m(msg("Try again"))} onPress={props.onRetry} />
-    </GroupedSection>
-  );
-}
 
 function OverviewSettingsForm(props: {
   readonly environmentId: EnvironmentId;
@@ -1042,7 +1011,7 @@ function FilesTab({ environmentId }: { readonly environmentId: EnvironmentId }) 
   );
 }
 
-/** Personal Agent Hub detail screen: Overview/Settings, SOUL.md, Memory, and personal files. */
+/** Personal Agent Hub detail screen: Overview, Soul, Memory, Files, Skills, Automations, Devices. */
 export function PersonalAgentHubScreen() {
   const theme = useTheme();
   const m = useMessages();
@@ -1055,6 +1024,20 @@ export function PersonalAgentHubScreen() {
     (map) => map.get(environmentId)?.entry.target.label ?? "",
   );
 
+  const tabs: ReadonlyArray<{
+    readonly value: HubTab;
+    readonly label: string;
+    readonly icon: string;
+  }> = [
+    { value: "overview", label: m(msg("Overview")), icon: "sparkles" },
+    { value: "soul", label: m(msg("Soul")), icon: "doc.text" },
+    { value: "memory", label: m(msg("Memory")), icon: "brain" },
+    { value: "files", label: m(msg("Files")), icon: "folder" },
+    { value: "skills", label: m(msg("Skills")), icon: "skill" },
+    { value: "automations", label: m(msg("Automations")), icon: "clock" },
+    { value: "devices", label: m(msg("Devices")), icon: "iphone" },
+  ];
+
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
@@ -1063,18 +1046,60 @@ export function PersonalAgentHubScreen() {
           ...(environmentLabel === "" ? {} : { subtitle: environmentLabel }),
         }}
       />
-      <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 10, paddingBottom: 6 }}>
-        <SegmentedControl
-          options={[
-            { value: "overview" as const, label: m(msg("Overview")) },
-            { value: "soul" as const, label: m(msg("Soul")) },
-            { value: "memory" as const, label: m(msg("Memory")) },
-            { value: "files" as const, label: m(msg("Files")) },
-          ]}
-          selected={activeTab}
-          onSelect={setActiveTab}
-        />
-      </View>
+      <ScrollView
+        showsHorizontalScrollIndicator={false}
+        contentInsetAdjustmentBehavior="never"
+        layout={{ flex: undefined, flexDirection: "row", height: 48 }}
+      >
+        <ScrollViewContent
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            paddingLeft: 16,
+            paddingRight: 16,
+            paddingTop: 8,
+            paddingBottom: 6,
+          }}
+        >
+          {tabs.map((tab) => {
+            const active = activeTab === tab.value;
+            return (
+              <Pressable
+                key={tab.value}
+                onPress={() => setActiveTab(tab.value)}
+                layout={{
+                  height: 34,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingLeft: 14,
+                  paddingRight: 14,
+                }}
+                style={{
+                  background: active ? theme.primary : theme.groupedCard,
+                  cornerRadius: 17,
+                }}
+              >
+                <Icon
+                  name={tab.icon}
+                  size={14}
+                  color={active ? theme.primaryForeground : theme.muted}
+                />
+                <Text
+                  fontSize={13}
+                  fontWeight={active ? "semibold" : "medium"}
+                  color={active ? theme.primaryForeground : theme.foreground}
+                  numberOfLines={1}
+                  iosRenderer="label"
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollViewContent>
+      </ScrollView>
       <View layout={{ flex: 1 }}>
         {activeTab === "overview" ? (
           <OverviewTab environmentId={environmentId} canOperate={canOperate} />
@@ -1082,8 +1107,14 @@ export function PersonalAgentHubScreen() {
           <SoulTab environmentId={environmentId} canOperate={canOperate} />
         ) : activeTab === "memory" ? (
           <MemoryTab environmentId={environmentId} canOperate={canOperate} />
-        ) : (
+        ) : activeTab === "files" ? (
           <FilesTab environmentId={environmentId} />
+        ) : activeTab === "skills" ? (
+          <PersonalAgentSkillsTab environmentId={environmentId} canOperate={canOperate} />
+        ) : activeTab === "automations" ? (
+          <PersonalAgentAutomationsTab environmentId={environmentId} canOperate={canOperate} />
+        ) : (
+          <PersonalAgentDevicesTab environmentId={environmentId} canOperate={canOperate} />
         )}
       </View>
     </View>
