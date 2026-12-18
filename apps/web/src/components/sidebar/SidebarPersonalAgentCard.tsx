@@ -74,7 +74,9 @@ export function SidebarPersonalAgentCard({
       ? environmentLabel
         ? gt`Personal agent · ${{ env: environmentLabel }}`
         : gt`Personal agent · Always on`
-      : gt`Click to attach your personal Hermes agent`);
+      : environmentLabel
+        ? `${gt`Click to attach your personal Hermes agent`} · ${environmentLabel}`
+        : gt`Click to attach your personal Hermes agent`);
 
   return (
     <div

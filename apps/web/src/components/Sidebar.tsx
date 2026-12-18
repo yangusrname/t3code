@@ -71,6 +71,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  hasEnabledHermesProvider,
   type ContextMenuSource,
   type ScopedThreadRef,
   type ThreadGroup,
@@ -1226,6 +1227,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return { environmentId, settings: config.settings.personalAgent };
       }
     }
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (hasEnabledHermesProvider(config.settings.providerInstances)) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
     if (primaryEnvironmentId !== null) {
       const primaryConfig = serverConfigs.get(primaryEnvironmentId);
       if (primaryConfig) {
@@ -1234,6 +1240,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           settings: primaryConfig.settings.personalAgent,
         };
       }
+    }
+    const first = serverConfigs.entries().next();
+    if (!first.done) {
+      return {
+        environmentId: first.value[0],
+        settings: first.value[1].settings.personalAgent,
+      };
     }
     return null;
   })();

@@ -68,6 +68,7 @@ import {
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
+  hasEnabledHermesProvider,
   type ProjectId,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
@@ -637,6 +638,11 @@ function ChatsContent() {
   const personalAgentEntry = useMemo(() => {
     for (const [environmentId, config] of serverConfigs.entries()) {
       if (config.settings.personalAgent.enabled) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (hasEnabledHermesProvider(config.settings.providerInstances)) {
         return { environmentId, settings: config.settings.personalAgent };
       }
     }

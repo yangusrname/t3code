@@ -150,6 +150,7 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as DirectPushService from "./push/DirectPushService.ts";
+import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
 import * as PhoneDeviceBridgeService from "./phoneDevice/PhoneDeviceBridgeService.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -1143,6 +1144,17 @@ const layerMakeServer = Layer.unwrap(
         );
       }),
     );
+    const layerPersonalAgentBootstrap = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+        const personalAgent = yield* PersonalAgentService.PersonalAgentService;
+        yield* startup.awaitCommandReady.pipe(
+          Effect.andThen(personalAgent.bootstrapLocalHermes),
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+      }),
+    );
     const layerRuntimeState = Layer.effectDiscard(
       Effect.gen(function* () {
         yield* Deferred.succeed(runtimeStateParked, undefined).pipe(Effect.orDie);
@@ -1456,6 +1468,7 @@ const layerMakeServer = Layer.unwrap(
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,
+      layerPersonalAgentBootstrap,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,

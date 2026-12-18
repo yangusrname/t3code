@@ -1,6 +1,7 @@
 import {
   CommandId,
   DEFAULT_MODEL_BY_PROVIDER,
+  isHermesProviderInstance,
   type ModelSelection,
   type PersonalAgentEnsureInput,
   type PersonalAgentEnsureResult,
@@ -9,7 +10,6 @@ import {
   type PersonalAgentRolloverResult,
   ProjectId,
   ProviderDriverKind,
-  type ProviderInstanceConfig,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
   type ServerSettings,
@@ -35,6 +35,7 @@ const DEFAULT_PERSONAL_AGENT_NAME = "Hermes";
 export class PersonalAgentService extends Context.Service<
   PersonalAgentService,
   {
+    readonly bootstrapLocalHermes: Effect.Effect<boolean, never>;
     readonly ensure: (
       input: PersonalAgentEnsureInput,
     ) => Effect.Effect<PersonalAgentEnsureResult, PersonalAgentError>;
@@ -43,21 +44,6 @@ export class PersonalAgentService extends Context.Service<
     ) => Effect.Effect<PersonalAgentRolloverResult, PersonalAgentError>;
   }
 >()("t3/personalAgent/PersonalAgentService") {}
-
-function isHermesAcpInstance(instance: ProviderInstanceConfig | undefined): boolean {
-  if (!instance || instance.driver !== ACP_REGISTRY_DRIVER) return false;
-  const displayName = (instance.displayName ?? "").toLowerCase();
-  if (displayName.includes("hermes")) return true;
-  const config = instance.config;
-  if (config !== null && typeof config === "object" && !Array.isArray(config)) {
-    const record = config as { readonly commandPath?: unknown; readonly agentId?: unknown };
-    const commandPath =
-      typeof record.commandPath === "string" ? record.commandPath.toLowerCase() : "";
-    const agentId = typeof record.agentId === "string" ? record.agentId.toLowerCase() : "";
-    if (commandPath.includes("hermes") || agentId.includes("hermes")) return true;
-  }
-  return false;
-}
 
 function defaultModelForInstance(
   settings: ServerSettings,
@@ -153,7 +139,7 @@ const make = Effect.gen(function* () {
     }
 
     for (const [id, instance] of Object.entries(settings.providerInstances)) {
-      if (isHermesAcpInstance(instance) && resolveProviderInstanceEnabled(instance)) {
+      if (isHermesProviderInstance(instance) && resolveProviderInstanceEnabled(instance)) {
         return {
           providerInstanceId: ProviderInstanceId.make(id),
           configuredHermesProvider: false,
@@ -500,7 +486,56 @@ const make = Effect.gen(function* () {
     };
   });
 
-  return PersonalAgentService.of({ ensure, rollover });
+  const bootstrapLocalHermes: PersonalAgentService["Service"]["bootstrapLocalHermes"] = Effect.gen(
+    function* () {
+      const settings = yield* settingsService.getSettings;
+      if (
+        settings.providerInstances[HERMES_ACP_INSTANCE_ID] !== undefined ||
+        Object.values(settings.providerInstances).some((instance) =>
+          isHermesProviderInstance(instance),
+        )
+      ) {
+        return false;
+      }
+      const hermesBin = yield* findHermesExecutable();
+      if (Option.isNone(hermesBin)) {
+        return false;
+      }
+      yield* settingsService.updateSettings({
+        providerInstances: {
+          ...settings.providerInstances,
+          [HERMES_ACP_INSTANCE_ID]: {
+            driver: ACP_REGISTRY_DRIVER,
+            displayName: DEFAULT_PERSONAL_AGENT_NAME,
+            enabled: true,
+            config: {
+              source: "local",
+              enabled: true,
+              agentId: "",
+              commandPath: hermesBin.value,
+              commandArgs: ["acp"],
+              authMethodId: "",
+              distribution: "auto",
+              customModels: [],
+            },
+          },
+        },
+      });
+      yield* Effect.logInfo("Auto-registered local Hermes ACP provider", {
+        instanceId: HERMES_ACP_INSTANCE_ID,
+        commandPath: hermesBin.value,
+      });
+      return true;
+    },
+  ).pipe(
+    Effect.catch((cause) =>
+      Effect.logDebug("Skipped local Hermes ACP provider bootstrap", { cause }).pipe(
+        Effect.as(false),
+      ),
+    ),
+  );
+
+  return PersonalAgentService.of({ bootstrapLocalHermes, ensure, rollover });
 });
 
 export const layer = Layer.effect(PersonalAgentService, make);

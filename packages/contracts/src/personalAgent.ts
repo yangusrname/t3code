@@ -1,7 +1,47 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { ProjectId, ThreadId, TrimmedString } from "./baseSchemas.ts";
-import { ProviderInstanceId } from "./providerInstance.ts";
+import {
+  ProviderDriverKind,
+  type ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "./providerInstance.ts";
+
+const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+
+export function isHermesProviderInstance(instance: ProviderInstanceConfig | undefined): boolean {
+  if (!instance || instance.driver !== ACP_REGISTRY_DRIVER_KIND) return false;
+  const displayName = (instance.displayName ?? "").toLowerCase();
+  if (displayName.includes("hermes")) return true;
+  const config = instance.config;
+  if (config !== null && typeof config === "object" && !Array.isArray(config)) {
+    const record = config as { readonly commandPath?: unknown; readonly agentId?: unknown };
+    const commandPath =
+      typeof record.commandPath === "string" ? record.commandPath.toLowerCase() : "";
+    const agentId = typeof record.agentId === "string" ? record.agentId.toLowerCase() : "";
+    if (commandPath.includes("hermes") || agentId.includes("hermes")) return true;
+  }
+  return false;
+}
+
+export function hasEnabledHermesProvider(
+  providerInstances: Readonly<Record<string, ProviderInstanceConfig>>,
+): boolean {
+  for (const instance of Object.values(providerInstances)) {
+    if (!isHermesProviderInstance(instance)) continue;
+    const configEnabled =
+      instance.config !== null &&
+      typeof instance.config === "object" &&
+      !Array.isArray(instance.config) &&
+      typeof (instance.config as { readonly enabled?: unknown }).enabled === "boolean"
+        ? (instance.config as { readonly enabled: boolean }).enabled
+        : undefined;
+    if (instance.enabled !== false && configEnabled !== false) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const PersonalAgentSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
