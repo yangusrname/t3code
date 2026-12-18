@@ -213,13 +213,18 @@ jobs:
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event_name == 'push' && github.ref_name || format('personal-build-{0}', github.run_number) }}
         run: |
+          if [ -f dist-artifacts/app-release.apk ]; then
+            mv dist-artifacts/app-release.apk "dist-artifacts/T3-Code-Personal-${TAG_NAME}-android.apk"
+          fi
           ls -lh dist-artifacts/
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" dist-artifacts/* --clobber
           else
             gh release create "$TAG_NAME" dist-artifacts/* \
+              --target "$GITHUB_SHA" \
               --title "T3 Code Personal Build ($TAG_NAME)" \
               --notes "Automated personal build from commit ${GITHUB_SHA}." \
               --prerelease
