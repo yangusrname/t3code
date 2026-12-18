@@ -1250,6 +1250,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return null;
   })();
+  const canOperatePersonalAgent = useEnvironmentScope(
+    personalAgentEntry?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
   const personalAgentThreadKey =
     personalAgentEntry?.settings.enabled && personalAgentEntry.settings.threadId !== null
       ? scopedThreadKey(
@@ -3860,9 +3864,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   personalAgentThreadKey !== null && routeRowThreadKey === personalAgentThreadKey
                 }
                 isBusy={personalAgentBusy}
-                canOperate={canOperateThreads([
-                  { environmentId: personalAgentEntry.environmentId },
-                ])}
+                canOperate={canOperatePersonalAgent}
                 environmentLabel={
                   showProjectEnvironments
                     ? (environmentLabelById.get(personalAgentEntry.environmentId) ?? null)
