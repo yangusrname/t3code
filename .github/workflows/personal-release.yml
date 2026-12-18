@@ -143,10 +143,15 @@ jobs:
         run: vp run --filter @t3tools/mobile-nitro prepare:native
 
       - name: Write optional Firebase google-services.json
-        if: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON != '' }}
         env:
           CONFIG: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
-        run: printf '%s' "$CONFIG" > apps/mobile-nitro/android/app/google-services.json
+        run: |
+          if [ -n "$CONFIG" ]; then
+            printf '%s' "$CONFIG" > apps/mobile-nitro/android/app/google-services.json
+            echo "Wrote apps/mobile-nitro/android/app/google-services.json"
+          else
+            echo "ANDROID_GOOGLE_SERVICES_JSON not set; building APK without Firebase push."
+          fi
 
       - name: Build Android release APK
         working-directory: apps/mobile-nitro/android
