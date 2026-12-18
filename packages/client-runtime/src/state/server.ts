@@ -1663,6 +1663,33 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:list-personal-agent-briefings",
       tag: WS_METHODS.personalAgentListBriefings,
     }),
+    personalAgentHostTasks: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-host-tasks",
+      tag: WS_METHODS.personalAgentGetHostTasks,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentHostTasks: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-host-tasks",
+      tag: WS_METHODS.personalAgentGetHostTasks,
+    }),
+    searchPersonalAgentSkillHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:search-personal-agent-skill-hub",
+      tag: WS_METHODS.personalAgentSearchSkillHub,
+    }),
+    scanPersonalAgentSkillHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scan-personal-agent-skill-hub",
+      tag: WS_METHODS.personalAgentScanSkillHub,
+    }),
+    installPersonalAgentSkillHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:install-personal-agent-skill-hub",
+      tag: WS_METHODS.personalAgentInstallSkillHub,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    uninstallPersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:uninstall-personal-agent-skill",
+      tag: WS_METHODS.personalAgentUninstallSkill,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:direct-push-register",
       tag: WS_METHODS.directPushRegisterDevice,

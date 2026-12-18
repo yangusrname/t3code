@@ -37,6 +37,8 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { type PersonalAgentHubTab, parseAllowedFileRootsInput } from "./personalAgentHub.logic";
+import { PersonalControlTowerCard } from "./PersonalControlTowerCard";
+import { PersonalQuickPromptsCard } from "./PersonalQuickPromptsCard";
 
 interface SettingsDraft {
   readonly displayName: string;
@@ -348,6 +350,19 @@ export function PersonalOverviewTab({
         </div>
       </div>
 
+      <PersonalQuickPromptsCard
+        environmentId={environmentId}
+        quickPrompts={overview.settings.quickPrompts}
+        activeThreadId={overview.activeThreadId}
+        canOperate={canOperate}
+        onSettingsUpdated={() => overviewQuery.refresh()}
+      />
+
+      <PersonalControlTowerCard
+        environmentId={environmentId}
+        supportsHostTasks={overview.capabilities.supportsHostTasks}
+      />
+
       <div className="grid gap-3 sm:grid-cols-3">
         <button
           type="button"
@@ -439,7 +454,7 @@ export function PersonalOverviewTab({
               font="mono"
               value={draft.workspacePath}
               disabled={!canOperate || saving}
-              placeholder={gt`Default home directory`}
+              placeholder="~/work"
               onChange={(event) =>
                 setDraft((current) =>
                   current ? { ...current, workspacePath: event.target.value } : current,

@@ -298,6 +298,101 @@ export const PersonalBriefingsListResult = Schema.Struct({
 });
 export type PersonalBriefingsListResult = typeof PersonalBriefingsListResult.Type;
 
+export const PersonalTmuxSession = Schema.Struct({
+  name: Schema.String,
+  windows: NonNegativeInt,
+  attached: Schema.Boolean,
+  createdAt: Schema.NullOr(Schema.String),
+});
+export type PersonalTmuxSession = typeof PersonalTmuxSession.Type;
+
+export const PersonalOrcaSession = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  title: Schema.String,
+  status: Schema.String,
+  updatedAt: Schema.NullOr(Schema.String),
+});
+export type PersonalOrcaSession = typeof PersonalOrcaSession.Type;
+
+export const PersonalSubagentThreadSummary = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  provider: Schema.NullOr(Schema.String),
+  status: Schema.String,
+  needsAttention: Schema.Boolean,
+  updatedAt: Schema.String,
+});
+export type PersonalSubagentThreadSummary = typeof PersonalSubagentThreadSummary.Type;
+
+export const PersonalHostTasksSnapshot = Schema.Struct({
+  tmuxSessions: Schema.Array(PersonalTmuxSession),
+  orcaSessions: Schema.Array(PersonalOrcaSession),
+  subagentThreads: Schema.Array(PersonalSubagentThreadSummary),
+  capturedAt: Schema.String,
+});
+export type PersonalHostTasksSnapshot = typeof PersonalHostTasksSnapshot.Type;
+
+export const PersonalSkillHubSearchInput = Schema.Struct({
+  query: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  limit: Schema.optionalKey(NonNegativeInt),
+});
+export type PersonalSkillHubSearchInput = typeof PersonalSkillHubSearchInput.Type;
+
+export const PersonalSkillHubItem = Schema.Struct({
+  identifier: TrimmedNonEmptyString,
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  category: Schema.NullOr(Schema.String),
+});
+export type PersonalSkillHubItem = typeof PersonalSkillHubItem.Type;
+
+export const PersonalSkillHubSearchResult = Schema.Struct({
+  items: Schema.Array(PersonalSkillHubItem),
+});
+export type PersonalSkillHubSearchResult = typeof PersonalSkillHubSearchResult.Type;
+
+export const PersonalSkillHubScanInput = Schema.Struct({
+  identifier: TrimmedNonEmptyString,
+});
+export type PersonalSkillHubScanInput = typeof PersonalSkillHubScanInput.Type;
+
+export const PersonalSkillScanRiskLevel = Schema.Literals(["low", "medium", "high"]);
+export type PersonalSkillScanRiskLevel = typeof PersonalSkillScanRiskLevel.Type;
+
+export const PersonalSkillScanFinding = Schema.Struct({
+  severity: PersonalSkillScanRiskLevel,
+  rule: Schema.String,
+  detail: Schema.String,
+});
+export type PersonalSkillScanFinding = typeof PersonalSkillScanFinding.Type;
+
+export const PersonalSkillHubScanResult = Schema.Struct({
+  identifier: TrimmedNonEmptyString,
+  riskLevel: PersonalSkillScanRiskLevel,
+  preview: Schema.String,
+  findings: Schema.Array(PersonalSkillScanFinding),
+});
+export type PersonalSkillHubScanResult = typeof PersonalSkillHubScanResult.Type;
+
+export const PersonalSkillHubInstallInput = Schema.Struct({
+  identifier: TrimmedNonEmptyString,
+  category: Schema.optionalKey(TrimmedString),
+  force: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalSkillHubInstallInput = typeof PersonalSkillHubInstallInput.Type;
+
+export const PersonalSkillHubUninstallInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+});
+export type PersonalSkillHubUninstallInput = typeof PersonalSkillHubUninstallInput.Type;
+
+export const PersonalSkillHubActionResult = Schema.Struct({
+  ok: Schema.Boolean,
+  detail: Schema.String,
+});
+export type PersonalSkillHubActionResult = typeof PersonalSkillHubActionResult.Type;
+
 export class PersonalAgentHubError extends Schema.TaggedError<PersonalAgentHubError>()(
   "PersonalAgentHubError",
   {

@@ -29,6 +29,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
+import { expandPersonalPath } from "./personalPathPolicy.ts";
 
 const HERMES_ACP_INSTANCE_ID = ProviderInstanceId.make("acp-hermes");
 const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
@@ -217,19 +218,23 @@ const make = Effect.gen(function* () {
     requestedWorkspacePath: string | undefined,
     displayName: string,
   ) {
+    const defaultWorkspacePath = path.join(homeDir, "work");
+    const rawCandidate =
+      requestedWorkspacePath?.trim() || settings.personalAgent.workspacePath.trim();
+    const resolvedPath =
+      rawCandidate.length > 0
+        ? path.resolve(expandPersonalPath(rawCandidate, homeDir))
+        : defaultWorkspacePath;
+
     const savedProjectId = settings.personalAgent.projectId;
     if (savedProjectId !== null) {
       const existing = yield* projects
         .getById(savedProjectId)
         .pipe(Effect.orElseSucceed(Option.none));
-      if (Option.isSome(existing)) {
+      if (Option.isSome(existing) && path.resolve(existing.value.workspaceRoot) === resolvedPath) {
         return existing.value.id;
       }
     }
-
-    const candidatePath =
-      requestedWorkspacePath?.trim() || settings.personalAgent.workspacePath.trim() || homeDir;
-    const resolvedPath = path.resolve(candidatePath);
 
     const byWorkspace = yield* projects
       .getByWorkspaceRoot(resolvedPath)
@@ -376,7 +381,20 @@ const make = Effect.gen(function* () {
       const existingThread = Option.isSome(existingSnapshot)
         ? existingSnapshot.value.projection.thread
         : null;
-      if (existingThread !== null && existingThread.archivedAt === null) {
+      const existingThreadProjectExists =
+        existingThread !== null
+          ? Option.isSome(
+              yield* projects
+                .getById(existingThread.projectId)
+                .pipe(Effect.orElseSucceed(Option.none)),
+            )
+          : false;
+      if (
+        existingThread !== null &&
+        existingThread.archivedAt === null &&
+        existingThread.deletedAt === null &&
+        existingThreadProjectExists
+      ) {
         yield* repairThreadModelIfNeeded(
           resolvedProvider.settings,
           existingThreadId,
@@ -481,6 +499,7 @@ const make = Effect.gen(function* () {
         Option.isSome(existingSnapshot) &&
         existingSnapshot.value.projection.thread.archivedAt === null &&
         existingSnapshot.value.projection.thread.deletedAt === null &&
+        existingSnapshot.value.projection.thread.projectId === projectId &&
         existingSnapshot.value.projection.runs.length === 0
       ) {
         yield* repairThreadModelIfNeeded(

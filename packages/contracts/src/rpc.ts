@@ -47,8 +47,16 @@ import {
   PersonalHermesCronRunResult,
   PersonalHermesCronToggleInput,
   PersonalHermesCronUpsertInput,
+  PersonalHostTasksSnapshot,
   PersonalSkillDetail,
   PersonalSkillGetInput,
+  PersonalSkillHubActionResult,
+  PersonalSkillHubInstallInput,
+  PersonalSkillHubScanInput,
+  PersonalSkillHubScanResult,
+  PersonalSkillHubSearchInput,
+  PersonalSkillHubSearchResult,
+  PersonalSkillHubUninstallInput,
   PersonalSkillLockInput,
   PersonalSkillSaveInput,
   PersonalSkillsListResult,
@@ -775,6 +783,11 @@ export const WS_METHODS = {
   personalAgentRunHermesCronNow: "personalAgent.runHermesCronNow",
   personalAgentDeleteHermesCron: "personalAgent.deleteHermesCron",
   personalAgentListBriefings: "personalAgent.listBriefings",
+  personalAgentGetHostTasks: "personalAgent.getHostTasks",
+  personalAgentSearchSkillHub: "personalAgent.searchSkillHub",
+  personalAgentScanSkillHub: "personalAgent.scanSkillHub",
+  personalAgentInstallSkillHub: "personalAgent.installSkillHub",
+  personalAgentUninstallSkill: "personalAgent.uninstallSkill",
   directPushRegisterDevice: "directPush.registerDevice",
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
@@ -1585,6 +1598,36 @@ const WsPersonalAgentDeleteHermesCronRpc = Rpc.make(WS_METHODS.personalAgentDele
 const WsPersonalAgentListBriefingsRpc = Rpc.make(WS_METHODS.personalAgentListBriefings, {
   payload: Schema.Struct({}),
   success: PersonalBriefingsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetHostTasksRpc = Rpc.make(WS_METHODS.personalAgentGetHostTasks, {
+  payload: Schema.Struct({}),
+  success: PersonalHostTasksSnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSearchSkillHubRpc = Rpc.make(WS_METHODS.personalAgentSearchSkillHub, {
+  payload: PersonalSkillHubSearchInput,
+  success: PersonalSkillHubSearchResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentScanSkillHubRpc = Rpc.make(WS_METHODS.personalAgentScanSkillHub, {
+  payload: PersonalSkillHubScanInput,
+  success: PersonalSkillHubScanResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentInstallSkillHubRpc = Rpc.make(WS_METHODS.personalAgentInstallSkillHub, {
+  payload: PersonalSkillHubInstallInput,
+  success: PersonalSkillHubActionResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUninstallSkillRpc = Rpc.make(WS_METHODS.personalAgentUninstallSkill, {
+  payload: PersonalSkillHubUninstallInput,
+  success: PersonalSkillHubActionResult,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
 
@@ -3183,6 +3226,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsPersonalAgentRunHermesCronNowRpc,
   WsPersonalAgentDeleteHermesCronRpc,
   WsPersonalAgentListBriefingsRpc,
+  WsPersonalAgentGetHostTasksRpc,
+  WsPersonalAgentSearchSkillHubRpc,
+  WsPersonalAgentScanSkillHubRpc,
+  WsPersonalAgentInstallSkillHubRpc,
+  WsPersonalAgentUninstallSkillRpc,
   WsDirectPushRegisterDeviceRpc,
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,

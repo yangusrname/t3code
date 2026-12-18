@@ -13,6 +13,9 @@ import {
   type PersonalAgentSettings,
   type PersonalAgentSoulDocument,
   type PersonalFileEntry,
+  type PersonalHostTasksSnapshot,
+  type PersonalQuickPrompt,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
@@ -20,7 +23,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
-import { useRoute } from "nitro-ui-navigation";
+import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import {
   ScrollView,
   ScrollViewContent,
@@ -31,6 +34,8 @@ import {
 } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
+import { randomUUID } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { refreshAssetUrl } from "../../state/assets.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -45,12 +50,19 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, confirmAlert, dismissKeyboard, impactHaptic } from "../../ui/uikit.ts";
+import { alert, confirmAlert, copyText, dismissKeyboard, impactHaptic } from "../../ui/uikit.ts";
 import { shareRemoteFileUrl } from "../files/FilePreviews.tsx";
 import { Note, SettingsPage, ToggleRow } from "../settings/controls.tsx";
+import { queueComposerDraft } from "../thread/Composer.tsx";
 import { PersonalAgentAutomationsTab } from "./PersonalAgentAutomationsTab.tsx";
 import { PersonalAgentDevicesTab } from "./PersonalAgentDevicesTab.tsx";
-import { Hairline, HubErrorCard, HubLoadingCard } from "./PersonalAgentHubShared.tsx";
+import {
+  BadgePill,
+  formatHubTimestamp,
+  Hairline,
+  HubErrorCard,
+  HubLoadingCard,
+} from "./PersonalAgentHubShared.tsx";
 import { PersonalAgentSkillsTab } from "./PersonalAgentSkillsTab.tsx";
 
 type HubTab = "overview" | "soul" | "memory" | "files" | "skills" | "automations" | "devices";
@@ -170,7 +182,7 @@ function OverviewSettingsForm(props: {
           >
             <TextInput
               defaultValue={props.settings.workspacePath}
-              placeholder="~"
+              placeholder="~/work"
               onTextChanged={(change) => setWorkspacePath(change.text)}
               onBeforeTextChange={(edit) => (props.canOperate ? edit.proposedText : edit.text)}
               layout={{ height: 34 }}
@@ -214,6 +226,605 @@ function OverviewSettingsForm(props: {
   );
 }
 
+function SubsectionLabel({ title, count }: { readonly title: string; readonly count: number }) {
+  const theme = useTheme();
+  return (
+    <View
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingLeft: 16,
+        paddingRight: 16,
+        paddingTop: 12,
+        paddingBottom: 6,
+      }}
+    >
+      <Text fontSize={12} fontWeight="semibold" color={theme.muted}>
+        {`${title} (${count})`}
+      </Text>
+    </View>
+  );
+}
+
+function ControlTowerSection(props: {
+  readonly hostTasks: PersonalHostTasksSnapshot | null;
+  readonly waiting: boolean;
+  readonly errorDetail: string | null;
+  readonly onRefresh: () => void;
+  readonly onOpenThread: (threadId: ThreadId, title: string, subtitle: string) => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+
+  if (props.errorDetail !== null && props.hostTasks === null) {
+    return (
+      <HubErrorCard
+        title={m(msg("Could not load Control Tower"))}
+        detail={props.errorDetail}
+        onRetry={props.onRefresh}
+      />
+    );
+  }
+
+  const capturedText = props.hostTasks ? formatHubTimestamp(props.hostTasks.capturedAt) : null;
+
+  return (
+    <GroupedSection
+      title={m(msg("Control Tower (Host & Subagents)"))}
+      {...(capturedText === null ? {} : { footer: m(msg`Updated ${{ time: capturedText }}`) })}
+    >
+      <View
+        layout={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingLeft: 16,
+          paddingRight: 14,
+          paddingTop: 12,
+          paddingBottom: 12,
+          gap: 10,
+        }}
+      >
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+          <Icon name="server.rack" size={18} color={theme.primaryText} />
+          <Text fontSize={15} fontWeight="semibold" color={theme.foreground} numberOfLines={1}>
+            {m(msg("Live host & subagents"))}
+          </Text>
+        </View>
+        <Pressable
+          onPress={props.onRefresh}
+          disabled={props.waiting}
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingLeft: 10,
+            paddingRight: 10,
+            paddingTop: 6,
+            paddingBottom: 6,
+          }}
+          style={{
+            background: themeColorWithAlpha(theme.primary, 0.14),
+            cornerRadius: 999,
+            ...(props.waiting ? { opacity: 0.6 } : {}),
+          }}
+        >
+          {props.waiting ? (
+            <ActivityIndicator layout={{ width: 12, height: 12 }} />
+          ) : (
+            <Icon name="arrow.clockwise" size={12} color={theme.primaryText} />
+          )}
+          <Text fontSize={12} fontWeight="semibold" color={theme.primaryText}>
+            {props.waiting ? m(msg("Refreshing…")) : m(msg("Refresh"))}
+          </Text>
+        </Pressable>
+      </View>
+
+      {props.hostTasks === null ? (
+        <>
+          <Hairline />
+          <HubLoadingCard label={m(msg("Inspecting host tasks…"))} />
+        </>
+      ) : (
+        <>
+          <Hairline />
+          <SubsectionLabel
+            title={m(msg("Subagent threads"))}
+            count={props.hostTasks.subagentThreads.length}
+          />
+          {props.hostTasks.subagentThreads.length === 0 ? (
+            <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
+              <Text fontSize={13} color={theme.secondary}>
+                {m(msg("No active or attention-needing subagent threads."))}
+              </Text>
+            </View>
+          ) : (
+            props.hostTasks.subagentThreads.map((thread, index) => {
+              const title = thread.title.trim() || m(msg("Untitled thread"));
+              const updatedText = formatHubTimestamp(thread.updatedAt);
+              return (
+                <View key={thread.threadId}>
+                  {index > 0 ? <Hairline /> : null}
+                  <Pressable
+                    onPress={() =>
+                      props.onOpenThread(thread.threadId, title, thread.provider ?? "")
+                    }
+                    layout={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      paddingLeft: 16,
+                      paddingRight: 14,
+                      paddingTop: 10,
+                      paddingBottom: 10,
+                    }}
+                  >
+                    <View layout={{ flex: 1, gap: 4 }}>
+                      <Text
+                        fontSize={14}
+                        fontWeight="semibold"
+                        color={theme.foreground}
+                        numberOfLines={1}
+                      >
+                        {title}
+                      </Text>
+                      <View
+                        layout={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        {thread.needsAttention ? (
+                          <BadgePill label={m(msg("Attention"))} color={theme.warning} />
+                        ) : null}
+                        <BadgePill
+                          label={thread.status}
+                          color={thread.needsAttention ? theme.warning : theme.primaryText}
+                        />
+                        {thread.provider !== null && thread.provider.trim() !== "" ? (
+                          <BadgePill
+                            label={thread.provider}
+                            color={theme.secondary}
+                            background={theme.subtle}
+                          />
+                        ) : null}
+                        {updatedText !== null ? (
+                          <Text fontSize={12} color={theme.muted}>
+                            {updatedText}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <Icon name="chevron.right" size={16} color={theme.chevron} />
+                  </Pressable>
+                </View>
+              );
+            })
+          )}
+
+          <Hairline />
+          <SubsectionLabel
+            title={m(msg("tmux sessions"))}
+            count={props.hostTasks.tmuxSessions.length}
+          />
+          {props.hostTasks.tmuxSessions.length === 0 ? (
+            <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
+              <Text fontSize={13} color={theme.secondary}>
+                {m(msg("No tmux sessions running."))}
+              </Text>
+            </View>
+          ) : (
+            props.hostTasks.tmuxSessions.map((session, index) => {
+              const createdText = formatHubTimestamp(session.createdAt);
+              return (
+                <View key={session.name}>
+                  {index > 0 ? <Hairline /> : null}
+                  <View
+                    layout={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      paddingLeft: 16,
+                      paddingRight: 14,
+                      paddingTop: 10,
+                      paddingBottom: 10,
+                    }}
+                  >
+                    <Icon name="terminal" size={18} color={theme.iconSubtle} />
+                    <View layout={{ flex: 1, gap: 2 }}>
+                      <Text
+                        fontSize={14}
+                        fontWeight="medium"
+                        color={theme.foreground}
+                        numberOfLines={1}
+                      >
+                        {session.name}
+                      </Text>
+                      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                        <Text fontSize={12} color={theme.muted}>
+                          {m(msg`${{ count: session.windows }} windows`)}
+                        </Text>
+                        {createdText !== null ? (
+                          <Text fontSize={12} color={theme.muted}>
+                            {createdText}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <BadgePill
+                      label={session.attached ? m(msg("Attached")) : m(msg("Detached"))}
+                      color={session.attached ? theme.online : theme.muted}
+                      {...(session.attached ? {} : { background: theme.subtle })}
+                    />
+                  </View>
+                </View>
+              );
+            })
+          )}
+
+          <Hairline />
+          <SubsectionLabel
+            title={m(msg("Orca sessions"))}
+            count={props.hostTasks.orcaSessions.length}
+          />
+          {props.hostTasks.orcaSessions.length === 0 ? (
+            <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 14 }}>
+              <Text fontSize={13} color={theme.secondary}>
+                {m(msg("No Orca sessions found."))}
+              </Text>
+            </View>
+          ) : (
+            props.hostTasks.orcaSessions.map((session, index) => {
+              const title = session.title.trim() || session.id;
+              const updatedText = formatHubTimestamp(session.updatedAt);
+              return (
+                <View key={session.id}>
+                  {index > 0 ? <Hairline /> : null}
+                  <View
+                    layout={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      paddingLeft: 16,
+                      paddingRight: 14,
+                      paddingTop: 10,
+                      paddingBottom: 10,
+                    }}
+                  >
+                    <Icon name="cpu" size={18} color={theme.iconSubtle} />
+                    <View layout={{ flex: 1, gap: 2 }}>
+                      <Text
+                        fontSize={14}
+                        fontWeight="medium"
+                        color={theme.foreground}
+                        numberOfLines={1}
+                      >
+                        {title}
+                      </Text>
+                      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                        {title !== session.id ? (
+                          <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+                            {session.id}
+                          </Text>
+                        ) : null}
+                        {updatedText !== null ? (
+                          <Text fontSize={12} color={theme.muted}>
+                            {updatedText}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <BadgePill
+                      label={session.status}
+                      color={theme.secondary}
+                      background={theme.subtle}
+                    />
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </>
+      )}
+    </GroupedSection>
+  );
+}
+
+function QuickPromptsSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly quickPrompts: ReadonlyArray<PersonalQuickPrompt>;
+  readonly activeThreadId: ThreadId | null;
+  readonly activeThreadTitle: string | null;
+  readonly displayName: string;
+  readonly canOperate: boolean;
+  readonly onOpenThread: (threadId: ThreadId, title: string, subtitle: string) => void;
+  readonly onUpdated: () => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const [addingOpen, setAddingOpen] = useState(false);
+  const [draftLabel, setDraftLabel] = useState("");
+  const [draftPrompt, setDraftPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const labelInputRef = useRef<TextInputRef | null>(null);
+  const promptInputRef = useRef<TextInputRef | null>(null);
+
+  const saveQuickPrompts = (
+    nextPrompts: ReadonlyArray<PersonalQuickPrompt>,
+    onSuccess?: () => void,
+  ) => {
+    setBusy(true);
+    setError(null);
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.updatePersonalAgentSettings,
+      {
+        environmentId: props.environmentId,
+        input: { patch: { quickPrompts: [...nextPrompts] } },
+      },
+      { reportFailure: false },
+    ).then((result) => {
+      setBusy(false);
+      const failure = commandError(result, m);
+      if (failure !== null) {
+        setError(failure);
+        return;
+      }
+      impactHaptic();
+      onSuccess?.();
+      props.onUpdated();
+    });
+  };
+
+  const handleUseQuickPrompt = (item: PersonalQuickPrompt) => {
+    if (busy) return;
+    setError(null);
+    if (props.activeThreadId !== null) {
+      queueComposerDraft(
+        { environmentId: props.environmentId, threadId: props.activeThreadId },
+        item.prompt,
+        "replace",
+      );
+      impactHaptic();
+      props.onOpenThread(
+        props.activeThreadId,
+        props.activeThreadTitle?.trim() || props.displayName.trim() || m(msg("Personal Agent")),
+        "",
+      );
+      return;
+    }
+
+    if (!props.canOperate) {
+      copyText(item.prompt);
+      alert(
+        m(msg("Copied prompt")),
+        m(msg("Prompt copied to clipboard because no active personal agent thread exists yet.")),
+      );
+      return;
+    }
+
+    setBusy(true);
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.ensurePersonalAgent,
+      {
+        environmentId: props.environmentId,
+        input: { autoConfigureHermes: true },
+      },
+      { reportFailure: false },
+    ).then((result) => {
+      setBusy(false);
+      const failure = commandError(result, m);
+      if (failure !== null || result._tag !== "Success") {
+        setError(failure ?? m(msg("Could not open personal agent thread.")));
+        return;
+      }
+      queueComposerDraft(
+        { environmentId: props.environmentId, threadId: result.value.threadId },
+        item.prompt,
+        "replace",
+      );
+      impactHaptic();
+      props.onUpdated();
+      props.onOpenThread(
+        result.value.threadId,
+        result.value.displayName.trim() || m(msg("Personal Agent")),
+        "",
+      );
+    });
+  };
+
+  const handleAddQuickPrompt = () => {
+    if (!props.canOperate || busy) return;
+    const label = draftLabel.trim();
+    const prompt = draftPrompt.trim();
+    if (label.length === 0 || prompt.length === 0) return;
+    if (label.length > 64) {
+      setError(m(msg("Label must be 64 characters or fewer.")));
+      return;
+    }
+    if (prompt.length > 2000) {
+      setError(m(msg("Prompt must be 2000 characters or fewer.")));
+      return;
+    }
+    dismissKeyboard();
+    const nextItem: PersonalQuickPrompt = {
+      id: randomUUID(),
+      label,
+      prompt,
+    };
+    saveQuickPrompts([...props.quickPrompts, nextItem], () => {
+      setDraftLabel("");
+      setDraftPrompt("");
+      labelInputRef.current?.setText("");
+      promptInputRef.current?.setText("");
+      setAddingOpen(false);
+    });
+  };
+
+  const handleDeleteQuickPrompt = (item: PersonalQuickPrompt) => {
+    if (!props.canOperate || busy) return;
+    void confirmAlert({
+      title: m(msg("Delete quick prompt?")),
+      message: m(msg`Remove "${{ label: item.label }}" from your saved quick prompts?`),
+      confirmTitle: m(msg({ context: "verb, confirms deleting an entry" })`Delete`),
+      destructive: true,
+    }).then((confirmed) => {
+      if (!confirmed) return;
+      saveQuickPrompts(props.quickPrompts.filter((entry) => entry.id !== item.id));
+    });
+  };
+
+  return (
+    <GroupedSection
+      title={`${m(msg("Quick Prompts"))} (${props.quickPrompts.length})`}
+      footer={m(msg("Tap a chip to load it into the active personal agent thread."))}
+    >
+      <View layout={{ padding: 14, gap: 10 }}>
+        {props.quickPrompts.length === 0 ? (
+          <Text fontSize={13} color={theme.secondary}>
+            {m(msg("No quick prompts saved yet."))}
+          </Text>
+        ) : (
+          <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {props.quickPrompts.map((item) => (
+              <View
+                key={item.id}
+                layout={{ flexDirection: "row", alignItems: "center" }}
+                style={{
+                  background: themeColorWithAlpha(theme.primary, 0.12),
+                  cornerRadius: 999,
+                  ...(busy ? { opacity: 0.6 } : {}),
+                }}
+              >
+                <Pressable
+                  onPress={() => handleUseQuickPrompt(item)}
+                  disabled={busy}
+                  layout={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingLeft: 12,
+                    paddingRight: props.canOperate ? 6 : 12,
+                    paddingTop: 7,
+                    paddingBottom: 7,
+                  }}
+                >
+                  <Icon name="bolt" size={13} color={theme.primaryText} />
+                  <Text
+                    fontSize={13}
+                    fontWeight="semibold"
+                    color={theme.primaryText}
+                    numberOfLines={1}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+                {props.canOperate ? (
+                  <Pressable
+                    onPress={() => handleDeleteQuickPrompt(item)}
+                    disabled={busy}
+                    layout={{
+                      paddingLeft: 4,
+                      paddingRight: 10,
+                      paddingTop: 7,
+                      paddingBottom: 7,
+                    }}
+                  >
+                    <Icon name="xmark" size={12} color={theme.muted} />
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        )}
+
+        {error === null ? null : (
+          <Text fontSize={13} color={theme.danger} numberOfLines={0}>
+            {error}
+          </Text>
+        )}
+      </View>
+
+      {props.canOperate ? (
+        <>
+          <Hairline />
+          {addingOpen ? (
+            <View layout={{ padding: 14, gap: 10 }}>
+              <View
+                layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
+                style={{ background: theme.inputBackground, cornerRadius: 10 }}
+              >
+                <TextInput
+                  ref={labelInputRef}
+                  defaultValue={draftLabel}
+                  placeholder={m(msg("Chip label (e.g. Morning standup)"))}
+                  onTextChanged={(change) => setDraftLabel(change.text)}
+                  layout={{ height: 34 }}
+                />
+              </View>
+              <View
+                layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8 }}
+                style={{ background: theme.inputBackground, cornerRadius: 10 }}
+              >
+                <TextInput
+                  ref={promptInputRef}
+                  defaultValue={draftPrompt}
+                  placeholder={m(msg("Prompt text to send to your personal agent…"))}
+                  multiline
+                  onTextChanged={(change) => setDraftPrompt(change.text)}
+                  layout={{ minHeight: 56, maxHeight: 140 }}
+                />
+              </View>
+              <View layout={{ flexDirection: "row", gap: 8 }}>
+                <View layout={{ flex: 1 }}>
+                  <Button
+                    label={m(msg("Cancel"))}
+                    tone="secondary"
+                    compact
+                    fullWidth
+                    disabled={busy}
+                    onPress={() => {
+                      setAddingOpen(false);
+                      setError(null);
+                    }}
+                  />
+                </View>
+                <View layout={{ flex: 1 }}>
+                  <Button
+                    label={busy ? m(msg("Saving…")) : m(msg("Add prompt"))}
+                    icon="plus"
+                    tone="primary"
+                    compact
+                    fullWidth
+                    disabled={
+                      draftLabel.trim().length === 0 || draftPrompt.trim().length === 0 || busy
+                    }
+                    onPress={handleAddQuickPrompt}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : (
+            <GroupedRow
+              icon="plus"
+              title={m(msg("Add quick prompt"))}
+              onPress={() => {
+                setAddingOpen(true);
+                setError(null);
+              }}
+            />
+          )}
+        </>
+      ) : null}
+    </GroupedSection>
+  );
+}
+
 function OverviewTab({
   environmentId,
   canOperate,
@@ -223,11 +834,31 @@ function OverviewTab({
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const splitRole = useSplitRole();
   const overviewAtom = serverEnvironment.personalAgentHubOverview({ environmentId, input: {} });
+  const hostTasksAtom = serverEnvironment.personalAgentHostTasks({ environmentId, input: {} });
   const overviewResult = useAtomValue(overviewAtom);
+  const hostTasksResult = useAtomValue(hostTasksAtom);
   const overview = AsyncResult.getOrElse(overviewResult, () => null);
-  const refresh = () => {
+  const hostTasks = AsyncResult.getOrElse(hostTasksResult, () => null);
+  const refreshOverview = () => {
     appAtomRegistry.refresh(overviewAtom);
+  };
+  const refreshHostTasks = () => {
+    appAtomRegistry.refresh(hostTasksAtom);
+  };
+  const refreshAll = () => {
+    refreshOverview();
+    refreshHostTasks();
+  };
+  const openThread = (threadId: ThreadId, title: string, subtitle: string) => {
+    selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+      environmentId,
+      threadId,
+      title,
+      subtitle,
+    });
   };
 
   if (overviewResult._tag === "Failure" && overview === null) {
@@ -236,7 +867,7 @@ function OverviewTab({
         <HubErrorCard
           title={m(msg("Could not load overview"))}
           detail={formatQueryError(overviewResult.cause, m)}
-          onRetry={refresh}
+          onRetry={refreshAll}
         />
       </SettingsPage>
     );
@@ -253,9 +884,17 @@ function OverviewTab({
   const isHermes = overview.capabilities.adapterKind === "hermes";
   const adapterBadgeColor = isHermes ? theme.online : theme.primaryText;
   const settingsKey = JSON.stringify(overview.settings);
+  const hostTasksError =
+    hostTasksResult._tag === "Failure" ? formatQueryError(hostTasksResult.cause, m) : null;
 
   return (
-    <SettingsPage lazy refreshControl={{ refreshing: overviewResult.waiting, onRefresh: refresh }}>
+    <SettingsPage
+      lazy
+      refreshControl={{
+        refreshing: overviewResult.waiting || hostTasksResult.waiting,
+        onRefresh: refreshAll,
+      }}
+    >
       <GroupedSection key="status" title={m(msg("Status"))}>
         <GroupedRow
           icon="sparkles"
@@ -285,6 +924,21 @@ function OverviewTab({
             overview.activeThreadTitle?.trim() ||
             (overview.activeThreadId !== null ? m(msg("Active")) : m(msg("None")))
           }
+          {...(overview.activeThreadId === null
+            ? {}
+            : {
+                chevron: true,
+                onPress: () => {
+                  if (overview.activeThreadId === null) return;
+                  openThread(
+                    overview.activeThreadId,
+                    overview.activeThreadTitle?.trim() ||
+                      overview.settings.displayName.trim() ||
+                      m(msg("Personal Agent")),
+                    "",
+                  );
+                },
+              })}
         />
         <Hairline />
         <GroupedRow
@@ -330,12 +984,33 @@ function OverviewTab({
         ) : null}
       </GroupedSection>
 
+      <QuickPromptsSection
+        key="quick-prompts"
+        environmentId={environmentId}
+        quickPrompts={overview.settings.quickPrompts}
+        activeThreadId={overview.activeThreadId}
+        activeThreadTitle={overview.activeThreadTitle}
+        displayName={overview.settings.displayName}
+        canOperate={canOperate}
+        onOpenThread={openThread}
+        onUpdated={refreshOverview}
+      />
+
+      <ControlTowerSection
+        key="control-tower"
+        hostTasks={hostTasks}
+        waiting={hostTasksResult.waiting}
+        errorDetail={hostTasksError}
+        onRefresh={refreshHostTasks}
+        onOpenThread={openThread}
+      />
+
       <OverviewSettingsForm
         key={settingsKey}
         environmentId={environmentId}
         settings={overview.settings}
         canOperate={canOperate}
-        onSaved={refresh}
+        onSaved={refreshOverview}
       />
     </SettingsPage>
   );

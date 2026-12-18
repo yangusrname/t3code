@@ -15,6 +15,7 @@ import {
   RefreshCwIcon,
   SaveIcon,
   SearchIcon,
+  Trash2Icon,
   Undo2Icon,
   UnlockIcon,
   WrenchIcon,
@@ -27,6 +28,15 @@ import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
@@ -34,10 +44,13 @@ import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatPersonalTimestamp, isPersonalAgentHubError } from "./personalAgentHub.logic";
+import { PersonalSkillsHubPanel } from "./PersonalSkillsHubPanel";
 
 type SkillSourceFilter = "all" | PersonalSkillSource;
+type SkillsSubTab = "installed" | "hub";
 
 function sourceBadgeVariant(source: PersonalSkillSource): "info" | "secondary" | "outline" {
   if (source === "hermes") return "info";
@@ -50,11 +63,13 @@ function SkillDetailPane({
   skillId,
   canOperate,
   onSkillsChanged,
+  onRequestUninstall,
 }: {
   readonly environmentId: EnvironmentId;
   readonly skillId: string;
   readonly canOperate: boolean;
   readonly onSkillsChanged: () => void;
+  readonly onRequestUninstall: (skill: PersonalSkillSummary) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -266,6 +281,17 @@ function SkillDetailPane({
             {detail.locked ? <UnlockIcon /> : <LockIcon />}
             <span>{detail.locked ? gt`Unlock` : gt`Lock`}</span>
           </Button>
+          {detail.source === "hermes" && !detail.locked ? (
+            <Button
+              size="xs"
+              variant="destructive-outline"
+              disabled={!canOperate || saving || togglingLock}
+              onClick={() => onRequestUninstall(detail)}
+            >
+              <Trash2Icon />
+              <span>{gt`Uninstall`}</span>
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -359,6 +385,9 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
   const m = useMessages();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
+  const overviewQuery = useEnvironmentQuery(
+    serverEnvironment.personalAgentHubOverview({ environmentId, input: {} }),
+  );
   const skillsQuery = useEnvironmentQuery(
     serverEnvironment.personalAgentSkills({ environmentId, input: {} }),
   );
@@ -368,41 +397,67 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
   const setSkillLock = useAtomCommand(serverEnvironment.setPersonalAgentSkillLock, {
     reportFailure: false,
   });
+  const uninstallSkill = useAtomCommand(serverEnvironment.uninstallPersonalAgentSkill, {
+    reportFailure: false,
+  });
 
+  const [subTab, setSubTab] = useState<SkillsSubTab>("installed");
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SkillSourceFilter>("all");
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null);
   const [busySkillId, setBusySkillId] = useState<string | null>(null);
+  const [pendingUninstall, setPendingUninstall] = useState<PersonalSkillSummary | null>(null);
+  const [uninstalling, setUninstalling] = useState(false);
 
-  if (skillsQuery.error !== null && skillsQuery.data === null) {
-    return (
-      <div className="p-6">
-        <Alert variant="error">
-          <AlertTitle>{gt`Could not load skills`}</AlertTitle>
-          <AlertDescription>
-            <span>{skillsQuery.error}</span>
-            <div>
-              <Button size="xs" variant="outline" onClick={() => skillsQuery.refresh()}>
-                <RefreshCwIcon />
-                {gt`Retry`}
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
+  const supportsSkillHub = overviewQuery.data?.capabilities.supportsSkillHub ?? false;
+  const overviewLoading = overviewQuery.data === null && overviewQuery.isPending;
 
-  if (skillsQuery.data === null) {
-    return (
-      <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground" role="status">
-        <Spinner className="size-4" />
-        <span>{gt`Loading skills…`}</span>
-      </div>
-    );
-  }
+  const handleConfirmUninstall = async () => {
+    if (!canOperate || uninstalling || pendingUninstall === null) return;
+    if (pendingUninstall.source !== "hermes" || pendingUninstall.locked) return;
 
-  const allSkills = skillsQuery.data.skills;
+    const target = pendingUninstall;
+    setUninstalling(true);
+    const result = await uninstallSkill({
+      environmentId,
+      input: { name: target.name },
+    });
+    setUninstalling(false);
+
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt`Failed to uninstall ${{ name: target.name }}`,
+          description: thrownErrorMessage(error, m) ?? gt`Please try again.`,
+        });
+      }
+      return;
+    }
+
+    if (!result.value.ok) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not uninstall ${{ name: target.name }}`,
+        description: result.value.detail,
+      });
+      return;
+    }
+
+    setPendingUninstall(null);
+    if (selectedSkillId === target.id) {
+      setSelectedSkillId(null);
+    }
+    skillsQuery.refresh();
+    toastManager.add({
+      type: "success",
+      title: gt`Uninstalled ${{ name: target.name }}`,
+      description: result.value.detail,
+    });
+  };
+
+  const allSkills = skillsQuery.data?.skills ?? [];
   const trimmedSearch = searchQuery.trim().toLowerCase();
   const filteredSkills = allSkills.filter((skill) => {
     if (sourceFilter !== "all" && skill.source !== sourceFilter) return false;
@@ -438,7 +493,7 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
   ];
 
   const handleToggleEnabled = async (skill: PersonalSkillSummary, enabled: boolean) => {
-    if (!canOperate || busySkillId !== null) return;
+    if (!canOperate || busySkillId !== null || uninstalling) return;
     setBusySkillId(skill.id);
     const result = await toggleSkill({
       environmentId,
@@ -464,7 +519,7 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
   };
 
   const handleToggleLock = async (skill: PersonalSkillSummary) => {
-    if (!canOperate || busySkillId !== null) return;
+    if (!canOperate || busySkillId !== null || uninstalling) return;
     const nextLocked = !skill.locked;
     setBusySkillId(skill.id);
     const result = await setSkillLock({
@@ -499,208 +554,318 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-semibold text-foreground">{gt`Skills Studio`}</h2>
-            <Badge variant="outline">{allSkills.length}</Badge>
+            {skillsQuery.data !== null ? <Badge variant="outline">{allSkills.length}</Badge> : null}
             {!canOperate ? <Badge variant="outline">{gt`Read-only`}</Badge> : null}
           </div>
           <p className="text-xs text-muted-foreground">
             <T>
-              Inspect, toggle, lock, and edit <Var>SKILL.md</Var> workflows across Hermes, user, and
-              project directories.
+              Inspect, toggle, lock, and edit <Var>SKILL.md</Var> workflows or browse Skills Hub
+              packages.
             </T>
           </p>
         </div>
 
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => skillsQuery.refresh()}
-          disabled={skillsQuery.isPending}
-        >
-          <RefreshCwIcon />
-          <span>{gt`Refresh`}</span>
-        </Button>
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <ToggleGroup
+            aria-label={gt`Skills view`}
+            size="xs"
+            value={[subTab]}
+            onValueChange={(next) => {
+              if (next[0] === "installed" || next[0] === "hub") {
+                setSubTab(next[0]);
+              }
+            }}
+          >
+            <Toggle value="installed">{gt`Installed`}</Toggle>
+            <Toggle value="hub">{gt`Hub Market`}</Toggle>
+          </ToggleGroup>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
-        <div className="relative flex min-w-52 flex-1 items-center sm:max-w-72">
-          <Input
-            size="sm"
-            type="search"
-            value={searchQuery}
-            placeholder={gt`Search skills…`}
-            onChange={(event) => setSearchQuery(event.target.value)}
-          />
-        </div>
-
-        <div
-          className="flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label={gt`Source filter`}
-        >
-          {sourceFilters.map((filter) => (
+          {subTab === "installed" ? (
             <Button
-              key={filter.id}
-              size="xs"
-              variant={sourceFilter === filter.id ? "secondary" : "outline"}
-              onClick={() => setSourceFilter(filter.id)}
+              size="sm"
+              variant="outline"
+              onClick={() => skillsQuery.refresh()}
+              disabled={skillsQuery.isPending}
             >
-              <span>{filter.label}</span>
-              <span className="text-muted-foreground tabular-nums">{filter.count}</span>
+              <RefreshCwIcon />
+              <span>{gt`Refresh`}</span>
             </Button>
-          ))}
+          ) : null}
         </div>
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-12">
-        <div className="overflow-hidden rounded-xl border bg-card lg:col-span-5">
-          {filteredSkills.length === 0 ? (
-            <div className="p-6">
-              <Empty size="compact">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <WrenchIcon />
-                  </EmptyMedia>
-                  <EmptyTitle>
-                    {allSkills.length === 0 ? gt`No skills found` : gt`No matching skills`}
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    {allSkills.length === 0
-                      ? gt`Skills from ~/.hermes/skills, ~/.agents/skills, and workspace .agents/skills will appear here.`
-                      : gt`Try clearing your search or switching the source filter.`}
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+      {subTab === "hub" ? (
+        <PersonalSkillsHubPanel
+          environmentId={environmentId}
+          canOperate={canOperate}
+          supportsSkillHub={supportsSkillHub}
+          overviewLoading={overviewLoading}
+          onInstalled={() => skillsQuery.refresh()}
+        />
+      ) : skillsQuery.error !== null && skillsQuery.data === null ? (
+        <Alert variant="error">
+          <AlertTitle>{gt`Could not load skills`}</AlertTitle>
+          <AlertDescription>
+            <span>{skillsQuery.error}</span>
+            <div>
+              <Button size="xs" variant="outline" onClick={() => skillsQuery.refresh()}>
+                <RefreshCwIcon />
+                {gt`Retry`}
+              </Button>
             </div>
-          ) : (
-            <ul className="divide-y divide-border/70">
-              {filteredSkills.map((skill) => {
-                const isSelected = selectedSkillId === skill.id;
-                const isBusy = busySkillId === skill.id;
-                const sourceLabel =
-                  skill.source === "hermes"
-                    ? gt`Hermes`
-                    : skill.source === "project"
-                      ? gt`Project`
-                      : gt`User`;
+          </AlertDescription>
+        </Alert>
+      ) : skillsQuery.data === null ? (
+        <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground" role="status">
+          <Spinner className="size-4" />
+          <span>{gt`Loading skills…`}</span>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
+            <div className="relative flex min-w-52 flex-1 items-center sm:max-w-72">
+              <Input
+                size="sm"
+                type="search"
+                value={searchQuery}
+                placeholder={gt`Search skills…`}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+            </div>
 
-                return (
-                  <li
-                    key={skill.id}
-                    className={cn(
-                      "flex items-start justify-between gap-3 px-4 py-3 transition-colors",
-                      isSelected ? "bg-accent/55" : "hover:bg-accent/30",
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setSelectedSkillId(skill.id)}
-                      className="min-w-0 flex-1 cursor-pointer space-y-1 text-left outline-none focus-visible:underline"
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {skill.name}
-                        </span>
-                        <Badge size="sm" variant={sourceBadgeVariant(skill.source)}>
-                          {sourceLabel}
-                        </Badge>
-                        {skill.category ? (
-                          <Badge size="sm" variant="outline">
-                            {skill.category}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      {skill.description ? (
-                        <p className="line-clamp-2 text-xs text-muted-foreground">
-                          {skill.description}
-                        </p>
-                      ) : null}
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                        <span className="tabular-nums">
-                          {gt`${{ count: skill.usageCount }} uses`}
-                        </span>
-                        {skill.locked ? (
-                          <span className="inline-flex items-center gap-1 text-warning-foreground">
-                            <LockIcon className="size-3" />
-                            <span>{gt`Locked`}</span>
-                          </span>
-                        ) : null}
-                      </div>
-                    </button>
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label={gt`Source filter`}
+            >
+              {sourceFilters.map((filter) => (
+                <Button
+                  key={filter.id}
+                  size="xs"
+                  variant={sourceFilter === filter.id ? "secondary" : "outline"}
+                  onClick={() => setSourceFilter(filter.id)}
+                >
+                  <span>{filter.label}</span>
+                  <span className="text-muted-foreground tabular-nums">{filter.count}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
 
-                    <div className="flex shrink-0 items-center gap-2 pt-0.5">
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              size="icon-xs"
-                              variant={skill.locked ? "secondary" : "ghost"}
-                              aria-label={
-                                skill.locked
-                                  ? gt`Unlock ${{ name: skill.name }}`
-                                  : gt`Lock ${{ name: skill.name }}`
-                              }
-                              disabled={!canOperate || busySkillId !== null}
-                              onClick={() => void handleToggleLock(skill)}
-                            />
-                          }
+          <div className="grid items-start gap-5 lg:grid-cols-12">
+            <div className="overflow-hidden rounded-xl border bg-card lg:col-span-5">
+              {filteredSkills.length === 0 ? (
+                <div className="p-6">
+                  <Empty size="compact">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <WrenchIcon />
+                      </EmptyMedia>
+                      <EmptyTitle>
+                        {allSkills.length === 0 ? gt`No skills found` : gt`No matching skills`}
+                      </EmptyTitle>
+                      <EmptyDescription>
+                        {allSkills.length === 0
+                          ? gt`Skills from ~/.hermes/skills, ~/.agents/skills, and workspace .agents/skills will appear here.`
+                          : gt`Try clearing your search or switching the source filter.`}
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                </div>
+              ) : (
+                <ul className="divide-y divide-border/70">
+                  {filteredSkills.map((skill) => {
+                    const isSelected = selectedSkillId === skill.id;
+                    const isBusy = busySkillId === skill.id;
+                    const sourceLabel =
+                      skill.source === "hermes"
+                        ? gt`Hermes`
+                        : skill.source === "project"
+                          ? gt`Project`
+                          : gt`User`;
+                    const canUninstall = skill.source === "hermes" && !skill.locked;
+
+                    return (
+                      <li
+                        key={skill.id}
+                        className={cn(
+                          "flex items-start justify-between gap-3 px-4 py-3 transition-colors",
+                          isSelected ? "bg-accent/55" : "hover:bg-accent/30",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSkillId(skill.id)}
+                          className="min-w-0 flex-1 cursor-pointer space-y-1 text-left outline-none focus-visible:underline"
                         >
-                          {isBusy ? (
-                            <Spinner className="size-3.5" />
-                          ) : skill.locked ? (
-                            <LockIcon />
-                          ) : (
-                            <UnlockIcon />
-                          )}
-                        </TooltipTrigger>
-                        <TooltipPopup>
-                          {skill.locked ? gt`Unlock SKILL.md` : gt`Lock SKILL.md`}
-                        </TooltipPopup>
-                      </Tooltip>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-sm font-medium text-foreground">
+                              {skill.name}
+                            </span>
+                            <Badge size="sm" variant={sourceBadgeVariant(skill.source)}>
+                              {sourceLabel}
+                            </Badge>
+                            {skill.category ? (
+                              <Badge size="sm" variant="outline">
+                                {skill.category}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          {skill.description ? (
+                            <p className="line-clamp-2 text-xs text-muted-foreground">
+                              {skill.description}
+                            </p>
+                          ) : null}
+                          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                            <span className="tabular-nums">
+                              {gt`${{ count: skill.usageCount }} uses`}
+                            </span>
+                            {skill.locked ? (
+                              <span className="inline-flex items-center gap-1 text-warning-foreground">
+                                <LockIcon className="size-3" />
+                                <span>{gt`Locked`}</span>
+                              </span>
+                            ) : null}
+                          </div>
+                        </button>
 
-                      <Switch
-                        size="sm"
-                        checked={skill.enabled}
-                        disabled={!canOperate || busySkillId !== null}
-                        aria-label={gt`Toggle ${{ name: skill.name }}`}
-                        onCheckedChange={(checked) => void handleToggleEnabled(skill, checked)}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+                          {canUninstall ? (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <Button
+                                    size="icon-xs"
+                                    variant="ghost-destructive"
+                                    aria-label={gt`Uninstall ${{ name: skill.name }}`}
+                                    disabled={!canOperate || busySkillId !== null || uninstalling}
+                                    onClick={() => setPendingUninstall(skill)}
+                                  />
+                                }
+                              >
+                                <Trash2Icon />
+                              </TooltipTrigger>
+                              <TooltipPopup>{gt`Uninstall skill`}</TooltipPopup>
+                            </Tooltip>
+                          ) : null}
 
-        <div className="lg:col-span-7">
-          {activeSkillExists && selectedSkillId !== null ? (
-            <SkillDetailPane
-              key={selectedSkillId}
-              environmentId={environmentId}
-              skillId={selectedSkillId}
-              canOperate={canOperate}
-              onSkillsChanged={() => skillsQuery.refresh()}
-            />
-          ) : (
-            <div className="rounded-xl border bg-card p-6">
-              <Empty size="compact">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <SearchIcon />
-                  </EmptyMedia>
-                  <EmptyTitle>{gt`Select a skill`}</EmptyTitle>
-                  <EmptyDescription>
-                    <T>
-                      Choose a skill from the list to inspect or edit its <Var>SKILL.md</Var>{" "}
-                      instructions.
-                    </T>
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  size="icon-xs"
+                                  variant={skill.locked ? "secondary" : "ghost"}
+                                  aria-label={
+                                    skill.locked
+                                      ? gt`Unlock ${{ name: skill.name }}`
+                                      : gt`Lock ${{ name: skill.name }}`
+                                  }
+                                  disabled={!canOperate || busySkillId !== null || uninstalling}
+                                  onClick={() => void handleToggleLock(skill)}
+                                />
+                              }
+                            >
+                              {isBusy ? (
+                                <Spinner className="size-3.5" />
+                              ) : skill.locked ? (
+                                <LockIcon />
+                              ) : (
+                                <UnlockIcon />
+                              )}
+                            </TooltipTrigger>
+                            <TooltipPopup>
+                              {skill.locked ? gt`Unlock SKILL.md` : gt`Lock SKILL.md`}
+                            </TooltipPopup>
+                          </Tooltip>
+
+                          <Switch
+                            size="sm"
+                            checked={skill.enabled}
+                            disabled={!canOperate || busySkillId !== null || uninstalling}
+                            aria-label={gt`Toggle ${{ name: skill.name }}`}
+                            onCheckedChange={(checked) => void handleToggleEnabled(skill, checked)}
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+
+            <div className="lg:col-span-7">
+              {activeSkillExists && selectedSkillId !== null ? (
+                <SkillDetailPane
+                  key={selectedSkillId}
+                  environmentId={environmentId}
+                  skillId={selectedSkillId}
+                  canOperate={canOperate}
+                  onSkillsChanged={() => skillsQuery.refresh()}
+                  onRequestUninstall={(skill) => setPendingUninstall(skill)}
+                />
+              ) : (
+                <div className="rounded-xl border bg-card p-6">
+                  <Empty size="compact">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <SearchIcon />
+                      </EmptyMedia>
+                      <EmptyTitle>{gt`Select a skill`}</EmptyTitle>
+                      <EmptyDescription>
+                        <T>
+                          Choose a skill from the list to inspect or edit its <Var>SKILL.md</Var>{" "}
+                          instructions.
+                        </T>
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      <AlertDialog
+        open={pendingUninstall !== null}
+        onOpenChange={(open) => {
+          if (!open && !uninstalling) {
+            setPendingUninstall(null);
+          }
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingUninstall !== null
+                ? gt`Uninstall ${{ name: pendingUninstall.name }}?`
+                : gt`Uninstall skill?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingUninstall !== null ? (
+                <T>
+                  This runs <Var>hermes skills uninstall</Var> for{" "}
+                  <Var>{pendingUninstall.name}</Var> and removes it from your Hermes skills
+                  directory.
+                </T>
+              ) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" disabled={uninstalling} />}>
+              {gt`Cancel`}
+            </AlertDialogClose>
+            <Button
+              variant="destructive"
+              disabled={!canOperate || uninstalling || pendingUninstall === null}
+              onClick={() => void handleConfirmUninstall()}
+            >
+              {uninstalling ? <Spinner className="size-3.5" /> : <Trash2Icon />}
+              <span>{uninstalling ? gt`Uninstalling…` : gt`Uninstall`}</span>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </div>
   );
 }

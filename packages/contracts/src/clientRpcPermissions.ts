@@ -101,6 +101,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.personalAgentToggleHermesCron]: AuthOrchestrationOperateScope,
   [WS_METHODS.personalAgentRunHermesCronNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.personalAgentDeleteHermesCron]: AuthOrchestrationOperateScope,
+  [WS_METHODS.personalAgentInstallSkillHub]: AuthOrchestrationOperateScope,
+  [WS_METHODS.personalAgentUninstallSkill]: AuthOrchestrationOperateScope,
   [WS_METHODS.directPushRegisterDevice]: AuthOrchestrationReadScope,
   [WS_METHODS.directPushUnregisterDevice]: AuthOrchestrationReadScope,
   [WS_METHODS.directPushGetStatus]: AuthOrchestrationReadScope,

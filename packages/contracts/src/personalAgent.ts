@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ProjectId, ThreadId, TrimmedString } from "./baseSchemas.ts";
+import { ProjectId, ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
   type ProviderInstanceConfig,
@@ -43,10 +43,19 @@ export function hasEnabledHermesProvider(
   return false;
 }
 
+export const DEFAULT_PERSONAL_AGENT_WORKSPACE_PATH = "~/work";
+
 export const DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS = ["~", "/tmp", "/data"] as const;
 
 export const PersonalAgentCronBackend = Schema.Literals(["hermes", "t3"]);
 export type PersonalAgentCronBackend = typeof PersonalAgentCronBackend.Type;
+
+export const PersonalQuickPrompt = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+});
+export type PersonalQuickPrompt = typeof PersonalQuickPrompt.Type;
 
 export const PersonalAgentSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -61,7 +70,9 @@ export const PersonalAgentSettings = Schema.Struct({
   ),
   projectId: Schema.NullOr(ProjectId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   threadId: Schema.NullOr(ThreadId).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
-  workspacePath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  workspacePath: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PERSONAL_AGENT_WORKSPACE_PATH)),
+  ),
   keepAlive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   allowedFileRoots: Schema.Array(TrimmedString).pipe(
     Schema.withDecodingDefault(Effect.succeed([...DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS])),
@@ -69,6 +80,9 @@ export const PersonalAgentSettings = Schema.Struct({
   quietPushWhileActive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   defaultCronBackend: PersonalAgentCronBackend.pipe(
     Schema.withDecodingDefault(Effect.succeed("hermes")),
+  ),
+  quickPrompts: Schema.Array(PersonalQuickPrompt).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
   ),
 });
 export type PersonalAgentSettings = typeof PersonalAgentSettings.Type;
@@ -85,6 +99,7 @@ export const PersonalAgentSettingsPatch = Schema.Struct({
   allowedFileRoots: Schema.optionalKey(Schema.Array(TrimmedString)),
   quietPushWhileActive: Schema.optionalKey(Schema.Boolean),
   defaultCronBackend: Schema.optionalKey(PersonalAgentCronBackend),
+  quickPrompts: Schema.optionalKey(Schema.Array(PersonalQuickPrompt)),
 });
 export type PersonalAgentSettingsPatch = typeof PersonalAgentSettingsPatch.Type;
 

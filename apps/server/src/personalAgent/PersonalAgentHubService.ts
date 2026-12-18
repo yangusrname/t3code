@@ -605,7 +605,17 @@ const make = Effect.gen(function* () {
   const updateSettings: PersonalAgentHubService["Service"]["updateSettings"] = Effect.fn(
     "PersonalAgentHubService.updateSettings",
   )(function* (patch) {
+    const current = yield* settingsService.getSettings.pipe(
+      Effect.mapError((cause) => toIoError("Failed to read personal agent settings.", cause)),
+    );
     const nextPatch: PersonalAgentSettingsPatch = { ...patch };
+    if (
+      patch.workspacePath !== undefined &&
+      patch.projectId === undefined &&
+      patch.workspacePath.trim() !== current.personalAgent.workspacePath.trim()
+    ) {
+      Object.assign(nextPatch, { projectId: null });
+    }
     if (patch.allowedFileRoots !== undefined) {
       const cleanedRoots: string[] = [];
       const seen = new Set<string>();
