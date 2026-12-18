@@ -92,8 +92,6 @@ jobs:
     timeout-minutes: 60
     env:
       NODE_OPTIONS: --max-old-space-size=6144
-      GRADLE_USER_HOME: ${{ runner.temp }}/gradle-home
-      CCACHE_DIR: ${{ runner.temp }}/ccache
       CCACHE_MAXSIZE: 4G
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
@@ -101,13 +99,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare Gradle and ccache paths
+        run: |
+          cache="$HOME/.cache/t3-nitro-android"
+          {
+            echo "GRADLE_USER_HOME=$cache/gradle"
+            echo "CCACHE_DIR=$cache/ccache"
+          } >> "$GITHUB_ENV"
+
       - name: Restore Gradle and ccache
         uses: actions/cache@v4
         with:
           path: |
-            ${{ runner.temp }}/gradle-home/caches
-            ${{ runner.temp }}/gradle-home/wrapper
-            ${{ runner.temp }}/ccache
+            ~/.cache/t3-nitro-android/gradle/caches
+            ~/.cache/t3-nitro-android/gradle/wrapper
+            ~/.cache/t3-nitro-android/ccache
           key: personal-nitro-android-v1-${{ hashFiles('apps/mobile-nitro/android/gradle/**', 'apps/mobile-nitro/android/build.gradle*', 'apps/mobile-nitro/android/app/build.gradle.kts', 'pnpm-lock.yaml') }}
           restore-keys: |
             personal-nitro-android-v1-
