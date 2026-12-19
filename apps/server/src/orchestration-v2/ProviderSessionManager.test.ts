@@ -10,6 +10,8 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
+  PhoneDeviceError,
+  type PhoneDeviceSummary,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -46,6 +48,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as PhoneDeviceBridgeService from "../phoneDevice/PhoneDeviceBridgeService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -718,6 +721,7 @@ function layerTest(input: {
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
+  readonly phoneDeviceBridgeLayer?: Layer.Layer<PhoneDeviceBridgeService.PhoneDeviceBridgeService>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
 }) {
@@ -854,6 +858,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          ...(input.phoneDeviceBridgeLayer === undefined ? [] : [input.phoneDeviceBridgeLayer]),
           ...(input.toolCallSweepGate === undefined
             ? []
             : [layerGatedToolCallSweepProjectionStore(input.toolCallSweepGate)]),
@@ -964,6 +969,9 @@ function runBrowserAccessScenario(input: {
   readonly deviceOverride?: boolean;
   readonly enableAgentDeviceAccess?: boolean;
   readonly enableDeviceSupport?: boolean;
+  readonly personalAgentProjectId?: ProjectId | null;
+  readonly personalAgentThreadId?: ThreadId | null;
+  readonly pairedPhoneDevices?: ReadonlyArray<PhoneDeviceSummary>;
   readonly createThread?: boolean;
   readonly projectExists?: boolean;
   readonly delegatedBy?: ThreadId;
@@ -981,6 +989,65 @@ function runBrowserAccessScenario(input: {
     >([]);
     const projectId = ProjectId.make("project-provider-session-manager-browser-access");
     const threadId = ThreadId.make("thread-provider-session-manager-browser-access");
+    const phoneDeviceBridgeLayer =
+      input.pairedPhoneDevices === undefined
+        ? undefined
+        : Layer.sync(PhoneDeviceBridgeService.PhoneDeviceBridgeService, () => {
+            const devices = new Map(
+              input.pairedPhoneDevices!.map((device) => [device.deviceId, device]),
+            );
+            const missing = (deviceId: string) =>
+              new PhoneDeviceError({
+                code: "no_device",
+                detail: `Phone device "${deviceId}" is not registered.`,
+              });
+            return PhoneDeviceBridgeService.PhoneDeviceBridgeService.of({
+              register: (entry) =>
+                Effect.sync(() => {
+                  const summary: PhoneDeviceSummary = {
+                    deviceId: entry.deviceId,
+                    label: entry.label,
+                    platform: entry.platform,
+                    online: true,
+                    capabilities: entry.capabilities,
+                    disabledCapabilities: [],
+                    calendars: entry.calendars ?? [],
+                    lastSeenAt: "2026-12-19T05:00:00.000Z",
+                  };
+                  devices.set(entry.deviceId, summary);
+                  return summary;
+                }),
+              subscribeRequests: () => Stream.empty,
+              submitResult: () => Effect.succeed({ accepted: false }),
+              listDevices: () => Effect.sync(() => [...devices.values()]),
+              updateGrants: (update) =>
+                Effect.suspend(() => {
+                  const existing = devices.get(update.deviceId);
+                  if (existing === undefined) return Effect.fail(missing(update.deviceId));
+                  const updated: PhoneDeviceSummary = {
+                    ...existing,
+                    disabledCapabilities: update.disabledCapabilities,
+                  };
+                  devices.set(update.deviceId, updated);
+                  return Effect.succeed(updated);
+                }),
+              listAuditLogs: () => Effect.succeed([]),
+              invoke: (request) =>
+                Effect.fail(
+                  new PhoneDeviceError({
+                    code: "no_device",
+                    detail: `Phone device invocation "${request.action}" is not active in this test.`,
+                  }),
+                ),
+              getRequestResult: (requestId) =>
+                Effect.fail(
+                  new PhoneDeviceError({
+                    code: "invalid_request",
+                    detail: `Unknown request "${requestId}".`,
+                  }),
+                ),
+            });
+          });
 
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
@@ -1017,6 +1084,7 @@ function runBrowserAccessScenario(input: {
           state,
           idleTimeoutMs: 1_000,
           mcpConfigs,
+          ...(phoneDeviceBridgeLayer === undefined ? {} : { phoneDeviceBridgeLayer }),
           serverSettingsLayer: (input.settingsUnreadable === true ||
             input.settingsReadsBeforeFailure !== undefined
             ? unreadableSettings(input.settingsReadsBeforeFailure ?? 0)
@@ -1033,6 +1101,15 @@ function runBrowserAccessScenario(input: {
               ...(input.enableDeviceSupport === undefined
                 ? {}
                 : { enableDeviceSupport: input.enableDeviceSupport }),
+              ...(input.personalAgentProjectId === undefined &&
+              input.personalAgentThreadId === undefined
+                ? {}
+                : {
+                    personalAgent: {
+                      projectId: input.personalAgentProjectId ?? null,
+                      threadId: input.personalAgentThreadId ?? null,
+                    },
+                  }),
               projectSettingsOverrides: {
                 [projectId]: {
                   enableAgentBrowserAccess: input.projectOverride,
@@ -2658,6 +2735,76 @@ it.effect("ProviderSessionManagerV2 withholds device tools while device support 
       "agent device access granted device tools with device support off for a missing project",
     );
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 grants device tools to personal threads with paired phones unless explicitly opted out",
+  () =>
+    Effect.gen(function* () {
+      const personalProjectId = ProjectId.make("project-provider-session-manager-browser-access");
+      const pairedPhone: PhoneDeviceSummary = {
+        deviceId: "phone-1",
+        label: "Test Phone",
+        platform: "ios",
+        online: true,
+        capabilities: ["calendar.read"],
+        disabledCapabilities: [],
+        calendars: [],
+        lastSeenAt: "2026-12-19T05:00:00.000Z",
+      };
+
+      const personalWithPhone = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: false,
+        projectOverride: false,
+        enableAgentDeviceAccess: false,
+        enableDeviceSupport: false,
+        personalAgentProjectId: personalProjectId,
+        pairedPhoneDevices: [pairedPhone],
+      });
+      assert.isTrue(
+        personalWithPhone?.capabilities?.has("device"),
+        "personal thread with a paired phone should receive device capability with defaults off",
+      );
+
+      const personalOptedOut = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: false,
+        projectOverride: false,
+        enableAgentDeviceAccess: false,
+        enableDeviceSupport: false,
+        deviceOverride: false,
+        personalAgentProjectId: personalProjectId,
+        pairedPhoneDevices: [pairedPhone],
+      });
+      assert.isFalse(
+        personalOptedOut?.capabilities?.has("device"),
+        "explicit per-project enableAgentDeviceAccess: false must opt out personal threads",
+      );
+
+      const personalWithoutPhone = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: false,
+        projectOverride: false,
+        enableAgentDeviceAccess: false,
+        enableDeviceSupport: false,
+        personalAgentProjectId: personalProjectId,
+        pairedPhoneDevices: [],
+      });
+      assert.isFalse(
+        personalWithoutPhone?.capabilities?.has("device"),
+        "personal thread with no paired phones must not receive device capability with defaults off",
+      );
+
+      const codingWithPhone = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: false,
+        projectOverride: false,
+        enableAgentDeviceAccess: false,
+        enableDeviceSupport: false,
+        pairedPhoneDevices: [pairedPhone],
+      });
+      assert.isFalse(
+        codingWithPhone?.capabilities?.has("device"),
+        "coding thread with a paired phone must not receive device capability with defaults off",
+      );
+    }),
 );
 
 // regression: #49432 the four-hour idle pin cap killed background work that dies with its process

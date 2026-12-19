@@ -630,7 +630,11 @@ export const layerWithOptions = (
                   settings.providerInstances[thread.providerInstanceId],
                 ),
               }) === "personal";
-            const personalDeviceAccess = isPersonalThread && (yield* hasPairedPhoneDevices());
+            const explicitProjectDeviceOptOut =
+              settings.projectSettingsOverrides[thread.projectId]?.enableAgentDeviceAccess ===
+              false;
+            const personalDeviceAccess =
+              isPersonalThread && !explicitProjectDeviceOptOut && (yield* hasPairedPhoneDevices());
             const mcpProject = {
               id: thread.projectId,
               servers: new Set(

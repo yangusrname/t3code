@@ -3038,6 +3038,147 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ),
   );
 
+  it.effect(
+    "cross-project driverKind selection uses target project enablement and isolation shared clears parent checkout",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const personalWorkRoot = yield* fileSystem.realPath(
+            yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-personal-shared-" }),
+          );
+          const codingRepoRoot = yield* fileSystem.realPath(
+            yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-coding-shared-" }),
+          );
+          const personalProjectId = ProjectId.make("project:personal-driver-pick");
+          const codingRepoProjectId = ProjectId.make("project:coding-driver-pick");
+          const personalThreadId = ThreadId.make("thread:personal-driver-pick");
+          const altInstanceId = ProviderInstanceId.make("codex-alt");
+          const driver = ProviderDriverKind.make("codex");
+
+          const layerTest = layerIsolatedMcpEnvironment({
+            name: "mcp-cross-project-driver-shared",
+            runtimePolicyOverride: { cwd: personalWorkRoot },
+            adapters: [
+              makeStubAdapter(codexInstanceId, driver),
+              makeStubAdapter(altInstanceId, driver),
+            ],
+            settings: {
+              providerInstances: {
+                [codexInstanceId]: { driver: "codex", enabled: true },
+                [altInstanceId]: { driver: "codex", enabled: true },
+              },
+              projectSettingsOverrides: {
+                // Enable only codex on personal, only codex-alt on codingRepo.
+                [personalProjectId]: {
+                  providerInstances: {
+                    [codexInstanceId]: { enabled: true },
+                    [altInstanceId]: { enabled: false },
+                  },
+                },
+                [codingRepoProjectId]: {
+                  providerInstances: {
+                    [codexInstanceId]: { enabled: false },
+                    [altInstanceId]: { enabled: true },
+                  },
+                },
+              },
+            },
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver,
+                model: "gpt-5.4",
+              }),
+              providerSnapshot({
+                instanceId: altInstanceId,
+                driver,
+                model: "gpt-5.4",
+              }),
+            ],
+          });
+
+          yield* Effect.gen(function* () {
+            const projects = yield* ProjectService.ProjectService;
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+
+            yield* projects.create({
+              commandId: CommandId.make("project:personal-driver:create"),
+              projectId: personalProjectId,
+              title: "Personal Work",
+              workspaceRoot: personalWorkRoot,
+            });
+            yield* projects.create({
+              commandId: CommandId.make("project:coding-driver:create"),
+              projectId: codingRepoProjectId,
+              title: "Coding Repo",
+              workspaceRoot: codingRepoRoot,
+            });
+
+            yield* orchestrator.dispatch({
+              type: "thread.create",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make("personal-driver:create"),
+              threadId: personalThreadId,
+              projectId: personalProjectId,
+              title: "Personal Agent",
+              modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+              branch: "personal-notes",
+              worktreePath: personalWorkRoot,
+            });
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make("personal-driver:start"),
+              threadId: personalThreadId,
+              messageId: MessageId.make("personal-driver:message"),
+              text: "Inspect coding repo.",
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            });
+
+            const personalScope: McpInvocationScope = {
+              environmentId: defaultEnvDescriptor.environmentId,
+              requestNamespace: "provider-session:personal-driver",
+              thread: {
+                threadId: personalThreadId,
+                providerSessionId: "provider-session:personal-driver",
+                providerInstanceId: codexInstanceId,
+              },
+              client: undefined,
+              capabilities: new Set(["orchestration", "worktree"]),
+              issuedAt: 1,
+            };
+
+            const result = yield* service.delegateTask(personalScope, {
+              task: "Inspect coding repo",
+              target: {
+                projectId: codingRepoProjectId,
+                driverKind: driver,
+              },
+              isolation: "shared",
+              mode: "async",
+              clientRequestId: "cross-project-driver-shared-1",
+            });
+            assert.equal(result.providerInstanceId, altInstanceId);
+            assert.isNotNull(result.childThreadId);
+
+            const child = yield* orchestrator.getThreadProjection(result.childThreadId!);
+            assert.equal(child.thread.projectId, codingRepoProjectId);
+            assert.equal(child.thread.lineage.parentThreadId, personalThreadId);
+            assert.isNull(child.thread.branch);
+            assert.isNull(child.thread.worktreePath);
+            assert.isUndefined(child.runs[0]?.workspacePreparation);
+          }).pipe(Effect.provide(layerTest));
+        }),
+      ),
+  );
+
   it.effect("driver-only delegation skips an instance the project turned off", () =>
     Effect.gen(function* () {
       const altInstanceId = ProviderInstanceId.make("codex-alt");
