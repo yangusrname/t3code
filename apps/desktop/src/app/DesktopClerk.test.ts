@@ -131,6 +131,7 @@ describe("DesktopClerk", () => {
     createClerkBridgeMock.mockReset();
     requestSingleInstanceLockMock.mockReset().mockReturnValue(true);
     storageMock.mockReset();
+    vi.unstubAllGlobals();
   });
 
   it.each([
@@ -153,8 +154,13 @@ describe("DesktopClerk", () => {
       userData: "/tmp/app-data/t3code-dev",
     },
   ])(
-    "creates the bridge before startup can yield to the event loop ($name)",
+    "creates the bridge before startup can yield to the event loop when official cloud is opted in ($name)",
     ({ isDevelopment, platform, userData }) => {
+      vi.stubGlobal("__T3CODE_BUILD_CONNECT_CONFIG__", {
+        clerkPublishableKey: "pk_test_example",
+        clerkJwtTemplate: "desktop",
+        relayUrl: "https://relay.example.com",
+      });
       const events: string[] = [];
       storageMock.mockReturnValue(storageAdapter);
       createClerkBridgeMock.mockImplementation(() => {
@@ -165,7 +171,16 @@ describe("DesktopClerk", () => {
       Effect.runSync(
         Effect.scoped(
           Layer.build(
-            layerDesktopClerk(isDevelopment, events, platform, DesktopPreReadyFileSystem.layer),
+            layerDesktopClerk(
+              isDevelopment,
+              events,
+              platform,
+              DesktopPreReadyFileSystem.layer,
+            ).pipe(
+              Layer.provide(
+                Layer.succeed(HostProcess.Environment, { T3CODE_ENABLE_OFFICIAL_CLOUD: "true" }),
+              ),
+            ),
           ),
         ),
       );
@@ -181,6 +196,78 @@ describe("DesktopClerk", () => {
         [{ path: NodePath.join(NodePath.resolve(clerkStateDir), "clerk") }],
       ]);
       assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+    },
+  );
+
+  it.effect.each([
+    {
+      name: "connectConfig absent and flag unset",
+      connectConfig: null,
+      env: {},
+    },
+    {
+      name: "connectConfig present and flag unset",
+      connectConfig: {
+        clerkPublishableKey: "pk_test_example",
+        clerkJwtTemplate: "desktop",
+        relayUrl: "https://relay.example.com",
+      },
+      env: {},
+    },
+    {
+      name: "connectConfig absent and flag true",
+      connectConfig: null,
+      env: { T3CODE_ENABLE_OFFICIAL_CLOUD: "true" },
+    },
+  ])(
+    "skips Clerk bridge initialization ($name) while keeping single-instance lock and deep-link routing",
+    ({ connectConfig, env }) => {
+      vi.stubGlobal("__T3CODE_BUILD_CONNECT_CONFIG__", connectConfig);
+      const events: string[] = [];
+      const listeners = new Map<string, (...args: unknown[]) => void>();
+      const received: string[] = [];
+      const electronApp = {
+        on: (name: string, listener: (...args: unknown[]) => void) =>
+          Effect.sync(() => {
+            listeners.set(name, listener);
+          }),
+      } as unknown as ElectronApp.ElectronApp["Service"];
+
+      return Effect.gen(function* () {
+        const clerk = yield* DesktopClerk.DesktopClerk;
+        assert.deepEqual(events, [
+          "setPath:userData:/tmp/app-data/t3code-dev",
+          "requestSingleInstanceLock",
+          "on:second-instance",
+          "on:open-url",
+        ]);
+        assert.equal(createClerkBridgeMock.mock.calls.length, 0);
+        assert.equal(storageMock.mock.calls.length, 0);
+
+        yield* clerk.configure();
+        const openEvent = { preventDefault: vi.fn() };
+        listeners.get("open-url")?.(openEvent, "t3code://new?prompt=cleanroom");
+        assert.equal(openEvent.preventDefault.mock.calls.length, 1);
+        yield* Effect.yieldNow;
+        assert.deepEqual(received, ["t3code://new?prompt=cleanroom"]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerDesktopClerk(true, events, "darwin", undefined, undefined, listeners)),
+        Effect.provideService(HostProcess.Environment, env),
+        Effect.provideService(ElectronApp.ElectronApp, electronApp),
+        Effect.provideService(ElectronDialog.ElectronDialog, ignoreDialog),
+        Effect.provideService(
+          ElectronWindow.ElectronWindow,
+          {} as ElectronWindow.ElectronWindow["Service"],
+        ),
+        Effect.provideService(
+          DesktopWebLinks.DesktopWebLinks,
+          DesktopWebLinks.DesktopWebLinks.of({
+            receive: (url) => Effect.sync(() => void received.push(url)),
+            setRendererReady: () => Effect.void,
+          }),
+        ),
+      );
     },
   );
 

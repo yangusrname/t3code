@@ -105,6 +105,9 @@ export function resolveRelayTracingConfig() {
 }
 
 export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boolean {
+  if (import.meta.env.VITE_T3CODE_ENABLE_OFFICIAL_CLOUD !== "true") {
+    return false;
+  }
   if (!config.clerkPublishableKey || !config.clerkJwtTemplate || !config.relayUrl) {
     return false;
   }

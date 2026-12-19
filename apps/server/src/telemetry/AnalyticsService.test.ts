@@ -426,4 +426,107 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.deepEqual(capturedPaths, []);
     }),
   );
+
+  it.effect("is disabled by default when T3CODE_TELEMETRY_ENABLED is unset", () =>
+    Effect.gen(function* () {
+      const requestedUrls: Array<string> = [];
+      const client = HttpClient.make((request) => {
+        requestedUrls.push(request.url);
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(request, new Response(null, { status: 204 })),
+        );
+      });
+      const runtimeLayer = AnalyticsService.layer.pipe(
+        Layer.provideMerge(
+          ServerConfig.ServerConfig.layerTest(process.cwd(), {
+            prefix: "t3-telemetry-default-off-",
+          }),
+        ),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.Environment, {}),
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(HostProcess.Architecture, "x64"),
+            Layer.succeed(HttpClient.HttpClient, client),
+            ManagedPolicy.layerTest(),
+          ),
+        ),
+      );
+
+      const recorded = yield* Effect.gen(function* () {
+        const analytics = yield* AnalyticsService.AnalyticsService;
+        const ok = yield* analytics.record("server.boot.heartbeat", {});
+        yield* analytics.flush;
+        return ok;
+      }).pipe(Effect.provide(runtimeLayer));
+
+      assert.equal(recorded, false);
+      assert.deepEqual(requestedUrls, []);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "missing key",
+      env: { T3CODE_TELEMETRY_ENABLED: true, T3CODE_TELEMETRY_HOST: "http://localhost" },
+    },
+    {
+      name: "whitespace key",
+      env: {
+        T3CODE_TELEMETRY_ENABLED: true,
+        T3CODE_TELEMETRY_KEY: "   ",
+        T3CODE_TELEMETRY_HOST: "http://localhost",
+      },
+    },
+    {
+      name: "missing host",
+      env: { T3CODE_TELEMETRY_ENABLED: true, T3CODE_TELEMETRY_KEY: "phc_test_key" },
+    },
+    {
+      name: "whitespace host",
+      env: {
+        T3CODE_TELEMETRY_ENABLED: true,
+        T3CODE_TELEMETRY_KEY: "phc_test_key",
+        T3CODE_TELEMETRY_HOST: "   ",
+      },
+    },
+  ])("stays disabled when T3CODE_TELEMETRY_ENABLED is true with $name", ({ env }) =>
+    Effect.gen(function* () {
+      const requestedUrls: Array<string> = [];
+      const client = HttpClient.make((request) => {
+        requestedUrls.push(request.url);
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(request, new Response(null, { status: 204 })),
+        );
+      });
+      const runtimeLayer = AnalyticsService.layer.pipe(
+        Layer.provideMerge(
+          ServerConfig.ServerConfig.layerTest(process.cwd(), {
+            prefix: "t3-telemetry-missing-config-",
+          }),
+        ),
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))),
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(HostProcess.Environment, {}),
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(HostProcess.Architecture, "x64"),
+            Layer.succeed(HttpClient.HttpClient, client),
+            ManagedPolicy.layerTest(),
+          ),
+        ),
+      );
+
+      const recorded = yield* Effect.gen(function* () {
+        const analytics = yield* AnalyticsService.AnalyticsService;
+        const ok = yield* analytics.record("server.boot.heartbeat", {});
+        yield* analytics.flush;
+        return ok;
+      }).pipe(Effect.provide(runtimeLayer));
+
+      assert.equal(recorded, false);
+      assert.deepEqual(requestedUrls, []);
+    }),
+  );
 });
