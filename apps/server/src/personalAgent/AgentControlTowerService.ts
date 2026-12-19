@@ -107,9 +107,9 @@ function asNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-function asOptionalNonNegativeInt(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
-  return Math.trunc(value);
+function asOptionalPositiveInt(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) return undefined;
+  return value;
 }
 
 function asStringArray(value: unknown): Array<string> {
@@ -133,7 +133,8 @@ function formatEpochIso(raw: unknown, fallbackIso: string): string {
 function secondaryProfileParam(profileId?: string): string | undefined {
   if (!profileId) return undefined;
   const trimmed = profileId.trim();
-  if (!trimmed || trimmed === "default" || trimmed === "main") return undefined;
+  // Hermes only aliases "default" to ~/.hermes; "main" is a named profile under profiles/main.
+  if (!trimmed || trimmed === "default") return undefined;
   return trimmed;
 }
 
@@ -205,11 +206,14 @@ function defaultChoicesForT3RuntimeRequestKind(kind: string): Array<string> {
   return ["accept", "decline", "cancel"];
 }
 
-function extractHermesPromptEvent(event: HermesGatewayEvent): {
+function extractHermesPromptEvent(
+  event: HermesGatewayEvent,
+  sessionProfileBySessionId: ReadonlyMap<string, string>,
+): {
   readonly eventType: string;
   readonly sessionId: string;
   readonly profileId: string;
-  readonly executionGeneration: number;
+  readonly executionGeneration: number | undefined;
   readonly payload: Record<string, unknown>;
 } | null {
   let eventType = event.method;
@@ -239,14 +243,15 @@ function extractHermesPromptEvent(event: HermesGatewayEvent): {
     "";
   if (!sessionId) return null;
 
-  const profileId = normalizeDisplayProfile(
+  const explicitProfile =
     asOptionalString(payload.profile ?? payload.profile_id ?? payload.profileId) ??
-      asOptionalString(outer.profile ?? outer.profile_id ?? outer.profileId),
+    asOptionalString(outer.profile ?? outer.profile_id ?? outer.profileId);
+  const profileId = normalizeDisplayProfile(
+    explicitProfile ?? sessionProfileBySessionId.get(sessionId),
   );
   const executionGeneration =
-    asOptionalNonNegativeInt(payload.execution_generation ?? payload.executionGeneration) ??
-    asOptionalNonNegativeInt(outer.execution_generation ?? outer.executionGeneration) ??
-    0;
+    asOptionalPositiveInt(payload.execution_generation ?? payload.executionGeneration) ??
+    asOptionalPositiveInt(outer.execution_generation ?? outer.executionGeneration);
 
   return { eventType, sessionId, profileId, executionGeneration, payload };
 }
@@ -292,6 +297,7 @@ const make = Effect.gen(function* () {
 
   const livePrompts = new Map<string, TrackedHermesPrompt>();
   const alertedPromptKeys = new Set<string>();
+  const sessionProfileBySessionId = new Map<string, string>();
 
   const sendUrgentPromptAlert = Effect.fn("AgentControlTowerService.sendUrgentPromptAlert")(
     function* (prompt: TrackedHermesPrompt) {
@@ -317,10 +323,42 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const recordSessionProfile = (sessionId: string, profileId: string) => {
+    const previous = sessionProfileBySessionId.get(sessionId);
+    sessionProfileBySessionId.set(sessionId, profileId);
+    if (previous === profileId || profileId === "default") return;
+    // Re-key any live prompt that arrived before session.active_list revealed its profile.
+    const defaultPrefix = promptMapKey("default", sessionId, "");
+    const toMigrate: Array<readonly [string, TrackedHermesPrompt]> = [];
+    for (const [key, entry] of livePrompts.entries()) {
+      if (key.startsWith(defaultPrefix)) toMigrate.push([key, entry]);
+    }
+    for (const [key, entry] of toMigrate) {
+      livePrompts.delete(key);
+      const nextKey = promptMapKey(profileId, sessionId, entry.promptId);
+      if (!livePrompts.has(nextKey)) {
+        livePrompts.set(nextKey, { ...entry, profileId });
+      }
+      const oldAlertKey = promptAlertKey(
+        "default",
+        sessionId,
+        entry.promptId,
+        entry.executionGeneration,
+      );
+      if (alertedPromptKeys.has(oldAlertKey)) {
+        rememberBounded(
+          alertedPromptKeys,
+          promptAlertKey(profileId, sessionId, entry.promptId, entry.executionGeneration),
+          MAX_ALERTED_PROMPTS,
+        );
+      }
+    }
+  };
+
   const handleGatewayEvent = Effect.fn("AgentControlTowerService.handleGatewayEvent")(function* (
     event: HermesGatewayEvent,
   ) {
-    const parsed = extractHermesPromptEvent(event);
+    const parsed = extractHermesPromptEvent(event, sessionProfileBySessionId);
     if (!parsed) return;
 
     const { eventType, sessionId, profileId, executionGeneration, payload } = parsed;
@@ -329,12 +367,22 @@ const make = Effect.gen(function* () {
     );
     if (!promptId) return;
 
+    const explicitProfile =
+      asOptionalString(payload.profile ?? payload.profile_id ?? payload.profileId) ??
+      asOptionalString(asRecord(event.params)?.profile ?? asRecord(event.params)?.profile_id);
+    if (explicitProfile !== undefined) {
+      recordSessionProfile(sessionId, profileId);
+    }
+
     const key = promptMapKey(profileId, sessionId, promptId);
 
     if (eventType === "approval.settled" || eventType === "clarify.settled") {
       livePrompts.delete(key);
       return;
     }
+
+    // Never fabricate execution_generation 0: Hermes PendingControls.respond destroys mismatched prompts.
+    if (executionGeneration === undefined) return;
 
     const createdAt = event.receivedAt || DateTime.formatIso(yield* DateTime.now);
     const choices = asStringArray(payload.choices);
@@ -380,7 +428,90 @@ const make = Effect.gen(function* () {
 
   yield* bridge.events.pipe(Stream.runForEach(handleGatewayEvent), Effect.forkScoped);
 
+  const hydrateSessionPrompts = Effect.fn("AgentControlTowerService.hydrateSessionPrompts")(
+    function* (profileId: string, sessionId: string, capturedAt: string) {
+      const profileParam = secondaryProfileParam(profileId);
+      const raw = yield* bridge
+        .wsRpc("session.resume", {
+          session_id: sessionId,
+          omit_messages: true,
+          ...(profileParam !== undefined ? { profile: profileParam } : {}),
+        })
+        .pipe(Effect.option);
+      if (Option.isNone(raw)) return null;
+      const record = asRecord(raw.value);
+      if (!record) return null;
+
+      const topGen = asOptionalPositiveInt(
+        record.execution_generation ?? record.executionGeneration,
+      );
+      const rawPrompts = Array.isArray(record.prompts) ? record.prompts : [];
+      const seenKeys = new Set<string>();
+      for (const rawPrompt of rawPrompts) {
+        const prompt = asRecord(rawPrompt);
+        if (!prompt) continue;
+        const promptId = asOptionalString(
+          prompt.prompt_id ?? prompt.promptId ?? prompt.request_id ?? prompt.requestId,
+        );
+        const promptGen =
+          asOptionalPositiveInt(prompt.execution_generation ?? prompt.executionGeneration) ??
+          topGen;
+        if (!promptId || promptGen === undefined) continue;
+
+        const key = promptMapKey(profileId, sessionId, promptId);
+        seenKeys.add(key);
+        const choices = asStringArray(prompt.choices);
+        const kind = asString(prompt.kind).toLowerCase();
+
+        if (kind === "clarify") {
+          const question = asOptionalString(prompt.question) ?? "Clarification requested";
+          const tracked: TrackedHermesPrompt = {
+            kind: "hermes_clarify",
+            profileId,
+            sessionId,
+            promptId,
+            executionGeneration: promptGen,
+            title: `Clarify (${profileId})`,
+            summary: question,
+            choices,
+            allowPermanent: false,
+            ...(typeof prompt.multi_select === "boolean"
+              ? { multiSelect: prompt.multi_select }
+              : {}),
+            createdAt: livePrompts.get(key)?.createdAt ?? capturedAt,
+          };
+          livePrompts.set(key, tracked);
+          yield* sendUrgentPromptAlert(tracked);
+        } else {
+          const command = asOptionalString(prompt.command);
+          const description = asOptionalString(prompt.description);
+          const tracked: TrackedHermesPrompt = {
+            kind: "hermes_approval",
+            profileId,
+            sessionId,
+            promptId,
+            executionGeneration: promptGen,
+            title: description ?? command ?? `Approval (${profileId})`,
+            summary: description ?? command ?? `Approval required in session ${sessionId}.`,
+            choices: choices.length > 0 ? choices : ["once", "deny"],
+            allowPermanent: choices.includes("always"),
+            ...(command !== undefined ? { command } : {}),
+            createdAt: livePrompts.get(key)?.createdAt ?? capturedAt,
+          };
+          livePrompts.set(key, tracked);
+          yield* sendUrgentPromptAlert(tracked);
+        }
+      }
+
+      return { executionGeneration: topGen, seenKeys };
+    },
+  );
+
   const listServedProfiles = Effect.fn("AgentControlTowerService.listServedProfiles")(function* () {
+    if (bridge.getServedProfiles !== undefined) {
+      const fromIdentity = yield* bridge.getServedProfiles();
+      if (fromIdentity.length > 0) return [...fromIdentity];
+    }
     const raw = yield* bridge
       .wsRpc("profiles.list", { include_sessions: false })
       .pipe(Effect.option);
@@ -394,10 +525,12 @@ const make = Effect.gen(function* () {
     const seen = new Set<string>();
     const names: Array<string> = [];
     for (const entry of entries) {
+      const obj = asRecord(entry);
+      if (obj && obj.served === false) continue;
       const name =
         typeof entry === "string"
           ? entry.trim()
-          : (asOptionalString(asRecord(entry)?.name ?? asRecord(entry)?.profile_id) ?? "");
+          : (asOptionalString(obj?.name ?? obj?.profile_id) ?? "");
       if (!name || seen.has(name)) continue;
       seen.add(name);
       names.push(name);
@@ -519,6 +652,8 @@ const make = Effect.gen(function* () {
           const sessionId = asOptionalString(row.id ?? row.session_key);
           if (!sessionId) continue;
 
+          recordSessionProfile(sessionId, profileId);
+
           const scopedParams: Record<string, unknown> = {
             session_id: sessionId,
             ...(profileParam !== undefined ? { profile: profileParam } : {}),
@@ -530,43 +665,81 @@ const make = Effect.gen(function* () {
             bridge.wsRpc("process.list", scopedParams).pipe(Effect.option),
           ]);
 
+          const rawStatus = asString(row.status, "idle");
           let hasPendingApproval = false;
+          let sessionHydrated = false;
+          let fallbackGeneration: number | undefined;
+
           if (Option.isSome(approvalsRaw)) {
             const approvalsRecord = asRecord(approvalsRaw.value);
             const rawApprovals = Array.isArray(approvalsRecord?.approvals)
               ? approvalsRecord.approvals
               : [];
             const activePromptKeys = new Set<string>();
+
+            const needsHydration = rawApprovals.some((rawApproval) => {
+              const approval = asRecord(rawApproval);
+              if (!approval) return false;
+              const promptId = asOptionalString(approval.request_id ?? approval.prompt_id);
+              if (!promptId) return false;
+              const key = promptMapKey(profileId, sessionId, promptId);
+              const cachedGen = livePrompts.get(key)?.executionGeneration;
+              const payloadGen = asOptionalPositiveInt(
+                approval.execution_generation ?? approval.executionGeneration,
+              );
+              return payloadGen === undefined && (cachedGen === undefined || cachedGen < 1);
+            });
+
+            if (needsHydration) {
+              const hydrated = yield* hydrateSessionPrompts(profileId, sessionId, capturedAt);
+              sessionHydrated = true;
+              fallbackGeneration = hydrated?.executionGeneration;
+            }
+
             for (const rawApproval of rawApprovals) {
               const approval = asRecord(rawApproval);
               if (!approval) continue;
               const promptId = asOptionalString(approval.request_id ?? approval.prompt_id);
               if (!promptId) continue;
-              hasPendingApproval = true;
               const key = promptMapKey(profileId, sessionId, promptId);
+              const existing = livePrompts.get(key);
+              const resolvedGen =
+                asOptionalPositiveInt(
+                  approval.execution_generation ?? approval.executionGeneration,
+                ) ??
+                (existing && existing.executionGeneration >= 1
+                  ? existing.executionGeneration
+                  : undefined) ??
+                fallbackGeneration;
+
+              // Never fabricate execution_generation 0; skip approvals whose live generation is unavailable.
+              if (resolvedGen === undefined) continue;
+
+              hasPendingApproval = true;
               activePromptKeys.add(key);
 
-              const existing = livePrompts.get(key);
               const choices = asStringArray(approval.choices);
               const command = asOptionalString(approval.command);
               const description = asOptionalString(approval.description);
-              const tracked: TrackedHermesPrompt = existing ?? {
-                kind: "hermes_approval",
-                profileId,
-                sessionId,
-                promptId,
-                executionGeneration:
-                  asOptionalNonNegativeInt(
-                    approval.execution_generation ?? approval.executionGeneration,
-                  ) ?? 0,
-                title: description ?? command ?? `Approval (${profileId})`,
-                summary: description ?? command ?? `Approval required in session ${sessionId}.`,
-                choices: choices.length > 0 ? choices : ["once", "deny"],
-                allowPermanent: approval.allow_permanent === true || choices.includes("always"),
-                ...(command !== undefined ? { command } : {}),
-                createdAt: capturedAt,
-              };
-              if (!existing) {
+              const tracked: TrackedHermesPrompt =
+                existing && existing.executionGeneration === resolvedGen
+                  ? existing
+                  : {
+                      kind: "hermes_approval",
+                      profileId,
+                      sessionId,
+                      promptId,
+                      executionGeneration: resolvedGen,
+                      title: description ?? command ?? `Approval (${profileId})`,
+                      summary:
+                        description ?? command ?? `Approval required in session ${sessionId}.`,
+                      choices: choices.length > 0 ? choices : ["once", "deny"],
+                      allowPermanent:
+                        approval.allow_permanent === true || choices.includes("always"),
+                      ...(command !== undefined ? { command } : {}),
+                      createdAt: existing?.createdAt ?? capturedAt,
+                    };
+              if (!existing || existing.executionGeneration !== resolvedGen) {
                 livePrompts.set(key, tracked);
               }
               yield* sendUrgentPromptAlert(tracked);
@@ -583,6 +756,21 @@ const make = Effect.gen(function* () {
                 livePrompts.delete(key);
               }
             }
+          }
+
+          const hasLiveClarifyBeforeHydration = Array.from(livePrompts.values()).some(
+            (entry) =>
+              entry.kind === "hermes_clarify" &&
+              entry.profileId === profileId &&
+              entry.sessionId === sessionId,
+          );
+          if (
+            !sessionHydrated &&
+            rawStatus === "waiting" &&
+            !hasPendingApproval &&
+            !hasLiveClarifyBeforeHydration
+          ) {
+            yield* hydrateSessionPrompts(profileId, sessionId, capturedAt);
           }
 
           const subagents: Array<ControlTowerSubagentNode> = [];
@@ -668,7 +856,6 @@ const make = Effect.gen(function* () {
             }
           }
 
-          const rawStatus = asString(row.status, "idle");
           const hasLiveClarify = Array.from(livePrompts.values()).some(
             (entry) =>
               entry.kind === "hermes_clarify" &&
@@ -721,15 +908,42 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const resolveExecutionGenerationForRespond = Effect.fn(
+    "AgentControlTowerService.resolveExecutionGenerationForRespond",
+  )(function* (profileId: string, sessionId: string, promptId: string, provided: number) {
+    if (Number.isInteger(provided) && provided >= 1) return provided;
+    const key = promptMapKey(profileId, sessionId, promptId);
+    const cached = livePrompts.get(key)?.executionGeneration;
+    if (cached !== undefined && cached >= 1) return cached;
+    const nowIso = DateTime.formatIso(yield* DateTime.now);
+    const hydrated = yield* hydrateSessionPrompts(profileId, sessionId, nowIso);
+    const hydratedPromptGen = livePrompts.get(key)?.executionGeneration;
+    if (hydratedPromptGen !== undefined && hydratedPromptGen >= 1) return hydratedPromptGen;
+    if (hydrated?.executionGeneration !== undefined && hydrated.executionGeneration >= 1) {
+      return hydrated.executionGeneration;
+    }
+    return yield* new PersonalAgentHubError({
+      code: "invalid_input",
+      detail: `Missing live execution_generation for prompt '${promptId}' in session '${sessionId}'.`,
+    });
+  });
+
   const respondNeedsYou: AgentControlTowerService["Service"]["respondNeedsYou"] = Effect.fn(
     "AgentControlTowerService.respondNeedsYou",
   )(function* (input) {
     if (input.kind === "hermes_approval") {
+      const profileId = normalizeDisplayProfile(input.profileId);
       const profileParam = secondaryProfileParam(input.profileId);
+      const executionGeneration = yield* resolveExecutionGenerationForRespond(
+        profileId,
+        input.sessionId,
+        input.promptId,
+        input.executionGeneration,
+      );
       // Hermes enforces exact canonical keys for approval.respond (gateway/session_controls.py:1190).
       const params: Record<string, unknown> = {
         session_id: input.sessionId,
-        execution_generation: input.executionGeneration,
+        execution_generation: executionGeneration,
         prompt_id: input.promptId,
         choice: input.choice,
         ...(profileParam !== undefined ? { profile: profileParam } : {}),
@@ -738,18 +952,24 @@ const make = Effect.gen(function* () {
         .wsRpc("approval.respond", params)
         .pipe(Effect.mapError((error) => mapGatewayError("respond to Hermes approval", error)));
       const record = asRecord(raw);
-      const status = asString(record?.status, "resolved");
-      const profileId = normalizeDisplayProfile(input.profileId);
+      const status = asString(record?.status);
       livePrompts.delete(promptMapKey(profileId, input.sessionId, input.promptId));
-      return { resolved: status === "resolved" || status === "already_resolved" };
+      return { resolved: status === "resolved" };
     }
 
     if (input.kind === "hermes_clarify") {
+      const profileId = normalizeDisplayProfile(input.profileId);
       const profileParam = secondaryProfileParam(input.profileId);
+      const executionGeneration = yield* resolveExecutionGenerationForRespond(
+        profileId,
+        input.sessionId,
+        input.promptId,
+        input.executionGeneration,
+      );
       // Hermes enforces exact canonical keys for clarify.respond (gateway/session_controls.py:1196).
       const params: Record<string, unknown> = {
         session_id: input.sessionId,
-        execution_generation: input.executionGeneration,
+        execution_generation: executionGeneration,
         prompt_id: input.promptId,
         answer: input.answer,
         ...(profileParam !== undefined ? { profile: profileParam } : {}),
@@ -758,10 +978,9 @@ const make = Effect.gen(function* () {
         .wsRpc("clarify.respond", params)
         .pipe(Effect.mapError((error) => mapGatewayError("respond to Hermes clarify", error)));
       const record = asRecord(raw);
-      const status = asString(record?.status, "resolved");
-      const profileId = normalizeDisplayProfile(input.profileId);
+      const status = asString(record?.status);
       livePrompts.delete(promptMapKey(profileId, input.sessionId, input.promptId));
-      return { resolved: status === "resolved" || status === "already_resolved" };
+      return { resolved: status === "resolved" };
     }
 
     if (input.kind === "hermes_room_approval") {

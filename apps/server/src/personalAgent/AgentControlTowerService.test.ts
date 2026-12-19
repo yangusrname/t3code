@@ -97,6 +97,7 @@ function buildThreadShell(input: {
 
 const makeHarness = (options?: {
   readonly status?: "connected" | "offline" | "draining";
+  readonly servedProfiles?: ReadonlyArray<string>;
   readonly shells?: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly wsHandler?: (
     method: string,
@@ -120,6 +121,9 @@ const makeHarness = (options?: {
 
     const bridgeService: HermesGatewayBridge.HermesGatewayBridge["Service"] = {
       getStatus: () => Ref.get(statusRef),
+      ...(options?.servedProfiles !== undefined
+        ? { getServedProfiles: () => Effect.succeed(options.servedProfiles!) }
+        : {}),
       wsRpc: <Res = unknown>(method: string, params?: Record<string, unknown>) =>
         Ref.update(wsCalls, (prev) => [...prev, { method, ...(params ? { params } : {}) }]).pipe(
           Effect.andThen(
@@ -275,11 +279,31 @@ describe("AgentControlTowerService", () => {
 
         const harness = yield* makeHarness({
           shells,
+          servedProfiles: ["main", "ops"],
           wsHandler: (method, params) => {
             if (method === "profiles.list") {
               return Effect.succeed({
-                profiles: [{ name: "main" }, { name: "ops" }],
+                profiles: [{ name: "main" }, { name: "ops" }, { name: "unserved-meta" }],
               });
+            }
+            if (method === "session.resume") {
+              if (params?.session_id === "sess-ops-1" && params?.profile === "ops") {
+                return Effect.succeed({
+                  session_id: "sess-ops-1",
+                  execution_generation: 11,
+                  prompts: [
+                    {
+                      kind: "approval",
+                      prompt_id: "apr-ops-1",
+                      execution_generation: 11,
+                      command: "systemctl restart app",
+                      description: "Restart service",
+                      choices: ["once", "deny", "always"],
+                    },
+                  ],
+                });
+              }
+              return Effect.succeed({ session_id: params?.session_id, execution_generation: 1 });
             }
             if (method === "session.active_list") {
               if (params?.profile === "ops") {
@@ -439,6 +463,7 @@ describe("AgentControlTowerService", () => {
           const opsApproval = snapshot.needsYou.find((item) => item.promptId === "apr-ops-1");
           expect(opsApproval?.profileId).toBe("ops");
           expect(opsApproval?.allowPermanent).toBe(true);
+          expect(opsApproval?.executionGeneration).toBe(11);
 
           const mainClarify = snapshot.needsYou.find((item) => item.promptId === "clar-main-1");
           expect(mainClarify?.profileId).toBe("main");
@@ -551,13 +576,16 @@ describe("AgentControlTowerService", () => {
           const approvalMain = calls.find(
             (c) => c.method === "approval.respond" && c.params?.session_id === "sess-1",
           );
+          // Hermes treats "main" as a named profile under profiles/main; only "default" omits profile.
           expect(Object.keys(approvalMain?.params ?? {}).sort()).toEqual([
             "choice",
             "execution_generation",
+            "profile",
             "prompt_id",
             "session_id",
           ]);
           expect(approvalMain?.params).toEqual({
+            profile: "main",
             session_id: "sess-1",
             execution_generation: 3,
             prompt_id: "apr-1",
@@ -902,7 +930,280 @@ describe("AgentControlTowerService", () => {
           });
           expect(calls).toContainEqual({
             method: "process.stop",
-            params: { session_id: "sess-main" },
+            params: { session_id: "sess-main", profile: "main" },
+          });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "hydrates real execution_generation via session.resume({ omit_messages: true }), never sends 0, and maps already_resolved to resolved: false",
+    () =>
+      Effect.gen(function* () {
+        let resumeAvailable = true;
+        const harness = yield* makeHarness({
+          servedProfiles: ["default", "ops"],
+          wsHandler: (method, params) => {
+            if (method === "session.active_list") {
+              if (params?.profile === "ops") {
+                return Effect.succeed({
+                  sessions: [
+                    {
+                      id: "sess-ops-pre",
+                      title: "Pre-existing Approval",
+                      source: "cli",
+                      status: "waiting",
+                      last_active: 1797659800,
+                    },
+                  ],
+                });
+              }
+              return Effect.succeed({ sessions: [] });
+            }
+            if (method === "approval.pending") {
+              return Effect.succeed({
+                approvals: [
+                  {
+                    request_id: "apr-pre-1",
+                    command: "ls -la",
+                    description: "List dir",
+                    choices: ["once", "deny"],
+                    allow_permanent: false,
+                  },
+                ],
+              });
+            }
+            if (method === "session.resume") {
+              if (!resumeAvailable) {
+                return Effect.fail(new HermesGatewayError({ code: "rpc", detail: "not_found" }));
+              }
+              return Effect.succeed({
+                session_id: "sess-ops-pre",
+                execution_generation: 42,
+                prompts: [
+                  {
+                    kind: "approval",
+                    prompt_id: "apr-pre-1",
+                    execution_generation: 42,
+                    command: "ls -la",
+                    description: "List dir",
+                    choices: ["once", "deny"],
+                  },
+                ],
+              });
+            }
+            if (method === "approval.respond") {
+              return Effect.succeed({ status: "already_resolved", prompt_id: "apr-pre-1" });
+            }
+            if (method === "subagent.list") {
+              return Effect.succeed({ subagents: [], delegations: [] });
+            }
+            if (method === "process.list") {
+              return Effect.succeed({ processes: [] });
+            }
+            return Effect.succeed({});
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const tower = yield* AgentControlTowerService.AgentControlTowerService;
+          const snapshot = yield* tower.getSnapshot();
+
+          const approval = snapshot.needsYou.find((item) => item.promptId === "apr-pre-1");
+          expect(approval?.executionGeneration).toBe(42);
+          expect(approval?.profileId).toBe("ops");
+
+          const calls = yield* Ref.get(harness.wsCalls);
+          expect(calls).toContainEqual({
+            method: "session.resume",
+            params: { session_id: "sess-ops-pre", omit_messages: true, profile: "ops" },
+          });
+
+          // already_resolved must return { resolved: false }
+          const res = yield* tower.respondNeedsYou({
+            kind: "hermes_approval",
+            profileId: "ops",
+            sessionId: "sess-ops-pre",
+            executionGeneration: 42,
+            promptId: "apr-pre-1",
+            choice: "once",
+          });
+          expect(res).toEqual({ resolved: false });
+
+          // With session.resume unavailable, executionGeneration: 0 must fail rather than sending 0 to Hermes.
+          resumeAvailable = false;
+          const err = yield* Effect.flip(
+            tower.respondNeedsYou({
+              kind: "hermes_approval",
+              profileId: "ops",
+              sessionId: "sess-ops-pre",
+              executionGeneration: 0,
+              promptId: "apr-missing-gen",
+              choice: "once",
+            }),
+          );
+          expect(err.code).toBe("invalid_input");
+
+          const callsAfter = yield* Ref.get(harness.wsCalls);
+          const sentZero = callsAfter.some(
+            (c) =>
+              c.method === "approval.respond" &&
+              (c.params?.execution_generation === 0 || c.params?.prompt_id === "apr-missing-gen"),
+          );
+          expect(sentZero).toBe(false);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "maps live prompt events without params.profile to secondary profiles (ops, main) via sessionProfileBySessionId and skips unserved metadata-only profiles",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          servedProfiles: ["default", "ops", "main"],
+          wsHandler: (method, params) => {
+            if (method === "profiles.list") {
+              return Effect.succeed({
+                profiles: [
+                  { name: "default" },
+                  { name: "ops" },
+                  { name: "main" },
+                  { name: "unserved-meta" },
+                ],
+              });
+            }
+            if (method === "session.active_list") {
+              if (params?.profile === "ops") {
+                return Effect.succeed({
+                  sessions: [
+                    {
+                      id: "sess-ops-live",
+                      title: "Ops Live",
+                      source: "cli",
+                      status: "working",
+                      last_active: 1797659800,
+                    },
+                  ],
+                });
+              }
+              if (params?.profile === "main") {
+                return Effect.succeed({
+                  sessions: [
+                    {
+                      id: "sess-main-live",
+                      title: "Main Live",
+                      source: "local",
+                      status: "working",
+                      last_active: 1797659800,
+                    },
+                  ],
+                });
+              }
+              return Effect.succeed({ sessions: [] });
+            }
+            if (method === "approval.pending") {
+              return Effect.succeed({ approvals: [] });
+            }
+            if (method === "subagent.list") {
+              return Effect.succeed({ subagents: [], delegations: [] });
+            }
+            if (method === "process.list") {
+              return Effect.succeed({ processes: [] });
+            }
+            if (method === "clarify.respond") {
+              return Effect.succeed({ status: "resolved", prompt_id: params?.prompt_id });
+            }
+            return Effect.succeed({});
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const tower = yield* AgentControlTowerService.AgentControlTowerService;
+          yield* Deferred.await(harness.subscribed);
+
+          // Pre-snapshot event for "ops" WITHOUT params.profile gets migrated once getSnapshot runs.
+          yield* harness.publishEvent({
+            method: "event",
+            params: {
+              type: "clarify.request",
+              session_id: "sess-ops-live",
+              execution_generation: 5,
+              payload: {
+                kind: "clarify",
+                prompt_id: "clar-ops-no-profile",
+                execution_generation: 5,
+                question: "Proceed with ops deploy?",
+                choices: ["yes", "no"],
+                multi_select: false,
+              },
+            },
+            receivedAt: "2026-12-19T06:00:00.000Z",
+          });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+
+          const snap1 = yield* tower.getSnapshot();
+          expect(snap1.servedProfiles).toEqual(["default", "ops", "main"]);
+          expect(snap1.servedProfiles).not.toContain("unserved-meta");
+
+          // Verify unserved-meta was NEVER polled via session.active_list
+          const calls = yield* Ref.get(harness.wsCalls);
+          expect(
+            calls.some(
+              (c) => c.method === "session.active_list" && c.params?.profile === "unserved-meta",
+            ),
+          ).toBe(false);
+
+          const opsClarify = snap1.needsYou.find((i) => i.promptId === "clar-ops-no-profile");
+          expect(opsClarify?.profileId).toBe("ops");
+          // No duplicate alert on migration
+          expect(yield* Ref.get(harness.alerts)).toHaveLength(1);
+
+          // Post-snapshot event for named profile "main" WITHOUT params.profile resolves directly to "main"
+          yield* harness.publishEvent({
+            method: "event",
+            params: {
+              type: "clarify.request",
+              session_id: "sess-main-live",
+              execution_generation: 6,
+              payload: {
+                kind: "clarify",
+                prompt_id: "clar-main-no-profile",
+                execution_generation: 6,
+                question: "Which branch?",
+                choices: ["dev", "prod"],
+                multi_select: false,
+              },
+            },
+            receivedAt: "2026-12-19T06:00:05.000Z",
+          });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+
+          const snap2 = yield* tower.getSnapshot();
+          const mainClarify = snap2.needsYou.find((i) => i.promptId === "clar-main-no-profile");
+          expect(mainClarify?.profileId).toBe("main");
+
+          const respondRes = yield* tower.respondNeedsYou({
+            kind: "hermes_clarify",
+            profileId: mainClarify!.profileId!,
+            sessionId: "sess-main-live",
+            executionGeneration: 6,
+            promptId: "clar-main-no-profile",
+            answer: "dev",
+          });
+          expect(respondRes).toEqual({ resolved: true });
+
+          const callsAfter = yield* Ref.get(harness.wsCalls);
+          expect(callsAfter).toContainEqual({
+            method: "clarify.respond",
+            params: {
+              profile: "main",
+              session_id: "sess-main-live",
+              execution_generation: 6,
+              prompt_id: "clar-main-no-profile",
+              answer: "dev",
+            },
           });
         }).pipe(Effect.provide(harness.layer));
       }),

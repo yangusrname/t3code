@@ -10,6 +10,7 @@ import {
   type HermesGatewayEvent,
   type HermesGatewayHttpMethod,
   type HermesGatewayIdentifyResponse,
+  type HermesGatewayServedProfileEntry,
   type HermesGatewaySessionTicketResponse,
   type HermesGatewayTicketPurpose,
 } from "@t3tools/contracts";
@@ -63,6 +64,7 @@ export class HermesGatewayBridge extends Context.Service<
   HermesGatewayBridge,
   {
     readonly getStatus: () => Effect.Effect<HermesGatewayConnectionStatus>;
+    readonly getServedProfiles?: () => Effect.Effect<ReadonlyArray<string>>;
     readonly wsRpc: <Res = unknown>(
       method: string,
       params?: Record<string, unknown>,
@@ -702,6 +704,36 @@ const make = Effect.fn("HermesGatewayBridge.make")(function* (
     }),
   );
 
+  const mapServedProfileEntryToName = (entry: HermesGatewayServedProfileEntry): string | null => {
+    const raw = typeof entry === "string" ? entry.trim() : (entry.home ?? entry.profile_id).trim();
+    if (!raw) return null;
+    const resolved = pathApi.resolve(raw);
+    const resolvedHome = pathApi.resolve(hermesHome);
+    if (resolved === resolvedHome) return "default";
+    const profilesRoot = pathApi.join(resolvedHome, "profiles");
+    if (resolved.startsWith(`${profilesRoot}${pathApi.sep}`)) {
+      const slug = pathApi.relative(profilesRoot, resolved).split(pathApi.sep)[0]?.trim();
+      if (slug && slug !== "." && slug !== "..") return slug;
+    }
+    if (!raw.includes("/") && !raw.includes("\\")) return raw;
+    return null;
+  };
+
+  const getServedProfiles: NonNullable<HermesGatewayBridge["Service"]["getServedProfiles"]> = () =>
+    Effect.sync(() => {
+      const entries = activeSession?.identity.served_profiles;
+      if (!Array.isArray(entries) || entries.length === 0) return [];
+      const seen = new Set<string>();
+      const names: Array<string> = [];
+      for (const entry of entries) {
+        const name = mapServedProfileEntryToName(entry);
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        names.push(name);
+      }
+      return names;
+    });
+
   const getStatus: HermesGatewayBridge["Service"]["getStatus"] = () => Effect.sync(() => status);
 
   const wsRpcUntyped = Effect.fn("HermesGatewayBridge.wsRpc")(function* (
@@ -878,6 +910,7 @@ const make = Effect.fn("HermesGatewayBridge.make")(function* (
 
   return HermesGatewayBridge.of({
     getStatus,
+    getServedProfiles,
     wsRpc,
     httpJson,
     events,
