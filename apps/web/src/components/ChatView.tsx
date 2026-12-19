@@ -4629,9 +4629,7 @@ export default function ChatView(props: ChatViewProps) {
                                   projectId={activeThread.projectId}
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
-                                  showGitControls={
-                                    threadDomainChrome.showGitControls && workspaceModesOffered
-                                  }
+                                  showGitControls={workspaceModesOffered}
                                   showBranchControls={threadDomainChrome.showGitControls}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
                                   onEnvModeChange={onEnvModeChangeStable}
