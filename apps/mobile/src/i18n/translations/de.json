@@ -123,6 +123,8 @@
   "78d84dfb70888176": "Die Anfrage an die Umgebung ist fehlgeschlagen.",
   "f5367df81d216e89": "Die Anfrage ist fehlgeschlagen. Versuche es erneut.",
   "34cdfb23f52ff218": "Wähle zuerst ein Projekt.",
+  "a6e13c4822a7e4ce": "Cancelled.",
+  "cdacb72e44c4fa7d": "Could not start a personal chat.",
   "a2a632e48a4cb54c": "Dieses Projekt ist noch nicht geladen.",
   "8ad88d03b55218b9": "In dieser Umgebung ist kein Modell verfügbar.",
   "adfbaeb670de7c00": "Entwürfe bleiben in dieser Sitzung erhalten, konnten aber nicht auf diesem Gerät gespeichert werden.",
@@ -639,7 +641,14 @@
   "474b1f525959ccda": "Wähle ein anderes Projekt oder erstelle eine neue Aufgabe.",
   "988b9a7158aeaf53": "Keine Threads in dieser Umgebung",
   "ab2bc227a65b87d3": "Wähle eine andere Umgebung oder erstelle eine neue Aufgabe.",
+  "c27310440832f6e1": "No personal chats yet",
+  "253f0e79314e84da": "Start a chat with your personal agent.",
+  "2f76f4ee53143907": "No coding threads yet",
+  "04489e73ef8da01d": "Open a project to start a coding session.",
+  "733568026e3271f6": "No external threads yet",
+  "734c000f0bd6fdf7": "Threads started via MCP, links, or providers appear here.",
   "2451a27fb2dd15e8": "Noch keine Threads",
+  "b435442da84595c5": "Start a personal chat or open a project to begin.",
   "d9f2653c30769c69": "Erstelle eine Aufgabe, um eine neue Coding-Sitzung zu starten.",
   "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "Threads durchsuchen",
@@ -1014,6 +1023,8 @@
   "d485924edc843cf7": "Konnte nicht ohne Projekt starten",
   "e899c19bd86a5f78": "Der Ordner für Threads ohne Projekt konnte nicht erstellt werden.",
   "985e9f1dac7c604e": "Projekte durchsuchen",
+  "14e091cf1f3c295a": "Personal (Hermes)",
+  "7db40e1721155f57": "Chat without a coding repository",
   "6a34c0d17c259cc9": "Kein Projekt",
   "b9a1a613925b45ad": "Aufgabe ohne Projekt starten",
   "784b49560c5d717d": "Noch keine Projekte",
@@ -1060,7 +1071,8 @@
   "83a00a8b00f571db": "Aktueller Checkout",
   "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "5f0a36b3db7db055": "Dateien öffnen",
-  "265adff271fa10c4": "Verbinde in den Einstellungen eine Umgebung, um einen Thread zu starten.",
+  "77276b5b0f876c19": "Connect an environment in Settings to start a chat.",
+  "b3fbaeaca257fcca": "How can I help today?",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Wird gestartet…",
   "10f33cd033e597a3": [["environment"], " hat noch keine Projekte."],
@@ -4055,6 +4067,36 @@
       }
     ]
   ],
+  "c45dcf56aa7e14a9": "Deliverables",
+  "82a495bb8d75d00b": "Could not load deliverables.",
+  "b383ef6e8e3aef87": "No deliverables found in this thread yet.",
+  "ea5a24a80e1923c5": "Distill to memory",
+  "adb23c6806d4626a": "Could not extract memory candidates.",
+  "7e00e30498695ef8": "No new memory candidates were detected in recent messages.",
+  "d28b2d2e45fcd54f": "Distill thread to memory",
+  "f2e5263a6aea0985": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Save ", ["count"], " entry"],
+        "other": ["Save ", ["count"], " entries"]
+      }
+    ]
+  ],
+  "03e3d024754b6dec": "Failed to save memory entries.",
+  "4bd91fe7a9ced9c6": "Saved to memory",
+  "df03aaea3025d9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Saved ", ["count"], " memory entry."],
+        "other": ["Saved ", ["count"], " memory entries."]
+      }
+    ]
+  ],
+  "4810a30ceea7f1c6": "Hub",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -4077,6 +4119,7 @@
   ],
   "46215f972e430c49": "Gast",
   "6852a074969dc277": "Noch keine Unterhaltung",
+  "dcf97fbe0f36d754": "Send a message to start this conversation.",
   "6b6c65f2ed1d5b86": "Bitte den Agenten, das Repository zu untersuchen, einen Befehl auszuführen oder den aktiven Thread fortzusetzen.",
   "f3867dc4375508d8": "Nebenchats",
   "45c215da3febd92d": "Nebenchat löschen",
@@ -8588,6 +8631,7 @@
   ],
   "06a6837ef2355d03": "Gespeicherte Umgebungen auf diesem Gerät werden geprüft.",
   "476fd625ccf17b09": "Keine Umgebungen verbunden",
+  "69eff47d0c8a5098": "Add an environment to load projects and start sessions.",
   "e5739bec88e46560": "Füge eine Umgebung hinzu, um Projekte zu laden und Coding-Sitzungen zu starten.",
   "b0a2aea74890dbd9": "Umgebung nicht verfügbar",
   "a1b1ad7638c27b05": "Die gespeicherte Umgebung ist offline. Prüfe die URL oder starte die Umgebung und versuch es dann erneut.",
@@ -8596,7 +8640,6 @@
   "552e6bb504844616": "Projekte und Threads werden aus der gespeicherten Umgebung geladen.",
   "78ae0b1006dcefe8": "Keine Projekte gefunden",
   "f5fc4bc69775b43d": "Die verbundene Umgebung hat keine Projekte gemeldet.",
-  "7c2012f984145017": "Erstelle eine Aufgabe, um eine neue Coding-Laufzeit in einem deiner verbundenen Projekte zu starten.",
   "693b52d94887fcc3": "Für die Spracheingabe ist Mikrofonzugriff erforderlich. Erlaube den Zugriff in den Browser- oder Systemeinstellungen und versuche es erneut.",
   "32797e6594b78e39": "Die Sprachtranskription wird noch abgeschlossen. Versuche es gleich noch einmal.",
   "e0296e22375fb2af": "Die Sprachtranskription ist für diese Sprache nicht verfügbar.",
@@ -14168,6 +14211,10 @@
   "8a4854e7c82b6069": "Zeigt die Zielvorgabe und die Nutzung an",
   "48be2e3b88eaa9d1": "Auswählen",
   "eef86042b35e9374": "Threads auswählen",
+  "44ba078ec2c9b81e": "All",
+  "ab7e44787651c722": "Personal",
+  "d99f361526092fbc": "Coding",
+  "58a3e30c9287178b": "External",
   "e881e0167d419c25": [["title"], " (ausgewählt)"],
   "d94129ffe0e9924e": [["title"], " (nicht ausgewählt)"],
   "4155b76a259950e4": ["Erledigen (", ["count"], ")"],

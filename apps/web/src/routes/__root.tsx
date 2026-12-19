@@ -1,4 +1,4 @@
-import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
+import { hasEnabledHermesProvider, type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
@@ -63,7 +63,19 @@ import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedProm
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { useAtomValue } from "@effect/atom-react";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
+import {
+  environmentServerConfigsAtom,
+  primaryServerConfigAtom,
+  primaryServerWelcomeAtom,
+  serverEnvironment,
+} from "../state/server";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { useAtomCommand } from "../state/use-atom-command";
+import { toastManager } from "../components/ui/toast";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
@@ -208,6 +220,7 @@ function RootRouteBranch() {
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
+      <PersonalAgentHotkeyCoordinator />
       {/* Each of these draws in the window the user works in when it opens: see DialogWindow. */}
       <ConfirmDialogHost />
       <WorktreeLayoutApprovalDialogHost />
@@ -375,6 +388,97 @@ function errorReport(error: unknown, pathname: string): string {
     cause = cause instanceof Error ? cause.cause : undefined;
   }
   return lines.join("\n");
+}
+
+function PersonalAgentHotkeyCoordinator() {
+  const navigate = useNavigate();
+  const gt = useGT();
+  const messages = useMessages();
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const ensurePersonalAgent = useAtomCommand(serverEnvironment.ensurePersonalAgent, {
+    reportFailure: false,
+  });
+  const busyRef = useRef(false);
+
+  const openPersonalAgent = useEffectEvent(() => {
+    if (busyRef.current) return;
+    const entry = (() => {
+      for (const [environmentId, config] of serverConfigs.entries()) {
+        if (config.settings.personalAgent.enabled) {
+          return { environmentId, settings: config.settings.personalAgent };
+        }
+      }
+      for (const [environmentId, config] of serverConfigs.entries()) {
+        if (hasEnabledHermesProvider(config.settings.providerInstances)) {
+          return { environmentId, settings: config.settings.personalAgent };
+        }
+      }
+      if (primaryEnvironmentId !== null) {
+        const primaryConfig = serverConfigs.get(primaryEnvironmentId);
+        if (primaryConfig) {
+          return {
+            environmentId: primaryEnvironmentId,
+            settings: primaryConfig.settings.personalAgent,
+          };
+        }
+      }
+      const first = serverConfigs.entries().next();
+      if (!first.done) {
+        return {
+          environmentId: first.value[0],
+          settings: first.value[1].settings.personalAgent,
+        };
+      }
+      return null;
+    })();
+    if (entry === null) return;
+    if (entry.settings.enabled && entry.settings.threadId !== null) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: {
+          environmentId: entry.environmentId,
+          threadId: entry.settings.threadId,
+        },
+      });
+      return;
+    }
+    busyRef.current = true;
+    void ensurePersonalAgent({
+      environmentId: entry.environmentId,
+      input: { autoConfigureHermes: true },
+    }).then((result) => {
+      busyRef.current = false;
+      if (result._tag !== "Success") {
+        if (!isAtomCommandInterrupted(result)) {
+          toastManager.add({
+            type: "error",
+            title: gt`Failed to open personal agent`,
+            description:
+              errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
+              gt`Could not connect personal agent.`,
+          });
+        }
+        return;
+      }
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: {
+          environmentId: entry.environmentId,
+          threadId: result.value.threadId,
+        },
+      });
+    });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to desktop global hotkey / tray event so Ctrl/Cmd+Shift+H works even when the sidebar is collapsed
+  useEffect(() => {
+    const onOpenPersonalAgent = () => openPersonalAgent();
+    window.addEventListener("t3:open-personal-agent", onOpenPersonalAgent);
+    return () => window.removeEventListener("t3:open-personal-agent", onOpenPersonalAgent);
+  }, []);
+
+  return null;
 }
 
 function EventRouter({

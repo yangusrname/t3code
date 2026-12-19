@@ -56,6 +56,7 @@ import {
   PersonalAgentHubError,
   PersonalAgentHubOverview,
   PersonalAgentMemorySnapshot,
+  PersonalAgentProfileInput,
   PersonalAgentSaveMemoryInput,
   PersonalAgentSaveSoulInput,
   PersonalAgentSoulDocument,
@@ -70,6 +71,12 @@ import {
   PersonalHermesCronToggleInput,
   PersonalHermesCronUpsertInput,
   PersonalHostTasksSnapshot,
+  PersonalInboxContinueInput,
+  PersonalInboxContinueResult,
+  PersonalInboxListInput,
+  PersonalInboxListResult,
+  PersonalInboxMarkReadInput,
+  PersonalInboxMarkReadResult,
   PersonalSkillDetail,
   PersonalSkillGetInput,
   PersonalSkillHubActionResult,
@@ -804,6 +811,9 @@ export const WS_METHODS = {
   personalAgentToggleHermesCron: "personalAgent.toggleHermesCron",
   personalAgentRunHermesCronNow: "personalAgent.runHermesCronNow",
   personalAgentDeleteHermesCron: "personalAgent.deleteHermesCron",
+  personalAgentListInbox: "personalAgent.listInbox",
+  personalAgentMarkInboxRead: "personalAgent.markInboxRead",
+  personalAgentContinueInboxItem: "personalAgent.continueInboxItem",
   personalAgentListBriefings: "personalAgent.listBriefings",
   personalAgentGetHostTasks: "personalAgent.getHostTasks",
   personalAgentSearchSkillHub: "personalAgent.searchSkillHub",
@@ -1502,7 +1512,7 @@ const WsPersonalAgentUpdateSettingsRpc = Rpc.make(WS_METHODS.personalAgentUpdate
 });
 
 const WsPersonalAgentGetSoulRpc = Rpc.make(WS_METHODS.personalAgentGetSoul, {
-  payload: Schema.Struct({}),
+  payload: PersonalAgentProfileInput,
   success: PersonalAgentSoulDocument,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
@@ -1514,13 +1524,13 @@ const WsPersonalAgentSaveSoulRpc = Rpc.make(WS_METHODS.personalAgentSaveSoul, {
 });
 
 const WsPersonalAgentRestoreSoulBackupRpc = Rpc.make(WS_METHODS.personalAgentRestoreSoulBackup, {
-  payload: Schema.Struct({}),
+  payload: PersonalAgentProfileInput,
   success: PersonalAgentSoulDocument,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
 
 const WsPersonalAgentGetMemoryRpc = Rpc.make(WS_METHODS.personalAgentGetMemory, {
-  payload: Schema.Struct({}),
+  payload: PersonalAgentProfileInput,
   success: PersonalAgentMemorySnapshot,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
@@ -1568,7 +1578,7 @@ const WsPersonalAgentListThreadDeliverablesRpc = Rpc.make(
 );
 
 const WsPersonalAgentListSkillsRpc = Rpc.make(WS_METHODS.personalAgentListSkills, {
-  payload: Schema.Struct({}),
+  payload: PersonalAgentProfileInput,
   success: PersonalSkillsListResult,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
@@ -1598,7 +1608,7 @@ const WsPersonalAgentSetSkillLockRpc = Rpc.make(WS_METHODS.personalAgentSetSkill
 });
 
 const WsPersonalAgentListAutomationsRpc = Rpc.make(WS_METHODS.personalAgentListAutomations, {
-  payload: Schema.Struct({}),
+  payload: PersonalAgentProfileInput,
   success: PersonalAutomationsListResult,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
@@ -1624,6 +1634,24 @@ const WsPersonalAgentRunHermesCronNowRpc = Rpc.make(WS_METHODS.personalAgentRunH
 const WsPersonalAgentDeleteHermesCronRpc = Rpc.make(WS_METHODS.personalAgentDeleteHermesCron, {
   payload: PersonalHermesCronIdInput,
   success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListInboxRpc = Rpc.make(WS_METHODS.personalAgentListInbox, {
+  payload: PersonalInboxListInput,
+  success: PersonalInboxListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentMarkInboxReadRpc = Rpc.make(WS_METHODS.personalAgentMarkInboxRead, {
+  payload: PersonalInboxMarkReadInput,
+  success: PersonalInboxMarkReadResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentContinueInboxItemRpc = Rpc.make(WS_METHODS.personalAgentContinueInboxItem, {
+  payload: PersonalInboxContinueInput,
+  success: PersonalInboxContinueResult,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
 
@@ -3317,6 +3345,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsPersonalAgentToggleHermesCronRpc,
   WsPersonalAgentRunHermesCronNowRpc,
   WsPersonalAgentDeleteHermesCronRpc,
+  WsPersonalAgentListInboxRpc,
+  WsPersonalAgentMarkInboxReadRpc,
+  WsPersonalAgentContinueInboxItemRpc,
   WsPersonalAgentListBriefingsRpc,
   WsPersonalAgentGetHostTasksRpc,
   WsPersonalAgentSearchSkillHubRpc,

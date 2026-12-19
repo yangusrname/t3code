@@ -112,6 +112,8 @@
   "78d84dfb70888176": "The environment request failed.",
   "f5367df81d216e89": "The request failed. Try again.",
   "34cdfb23f52ff218": "Choose a project first.",
+  "a6e13c4822a7e4ce": "Cancelled.",
+  "cdacb72e44c4fa7d": "Could not start a personal chat.",
   "a2a632e48a4cb54c": "This project is not loaded yet.",
   "8ad88d03b55218b9": "No model is available on this environment.",
   "adfbaeb670de7c00": "Drafts are kept in this session, but could not be saved on this device.",
@@ -616,7 +618,14 @@
   "474b1f525959ccda": "Choose another project or create a new task.",
   "988b9a7158aeaf53": "No threads in this environment",
   "ab2bc227a65b87d3": "Choose another environment or create a new task.",
+  "c27310440832f6e1": "No personal chats yet",
+  "253f0e79314e84da": "Start a chat with your personal agent.",
+  "2f76f4ee53143907": "No coding threads yet",
+  "04489e73ef8da01d": "Open a project to start a coding session.",
+  "733568026e3271f6": "No external threads yet",
+  "734c000f0bd6fdf7": "Threads started via MCP, links, or providers appear here.",
   "2451a27fb2dd15e8": "No threads yet",
+  "b435442da84595c5": "Start a personal chat or open a project to begin.",
   "d9f2653c30769c69": "Create a task to start a new coding session.",
   "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "Search threads",
@@ -990,6 +999,8 @@
   "d485924edc843cf7": "Could not start without a project",
   "e899c19bd86a5f78": "The folder for threads without a project could not be created.",
   "985e9f1dac7c604e": "Search projects",
+  "14e091cf1f3c295a": "Personal (Hermes)",
+  "7db40e1721155f57": "Chat without a coding repository",
   "6a34c0d17c259cc9": "No project",
   "b9a1a613925b45ad": "Start a task without a project",
   "784b49560c5d717d": "No projects yet",
@@ -1035,7 +1046,8 @@
   "83a00a8b00f571db": "Current checkout",
   "715bb3406a22f84d": "Each repository starts from its own default branch",
   "5f0a36b3db7db055": "Open files",
-  "265adff271fa10c4": "Connect an environment in Settings to start a thread.",
+  "77276b5b0f876c19": "Connect an environment in Settings to start a chat.",
+  "b3fbaeaca257fcca": "How can I help today?",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Starting…",
   "10f33cd033e597a3": [["environment"], " has no projects yet."],
@@ -4019,6 +4031,36 @@
       }
     ]
   ],
+  "c45dcf56aa7e14a9": "Deliverables",
+  "82a495bb8d75d00b": "Could not load deliverables.",
+  "b383ef6e8e3aef87": "No deliverables found in this thread yet.",
+  "ea5a24a80e1923c5": "Distill to memory",
+  "adb23c6806d4626a": "Could not extract memory candidates.",
+  "7e00e30498695ef8": "No new memory candidates were detected in recent messages.",
+  "d28b2d2e45fcd54f": "Distill thread to memory",
+  "f2e5263a6aea0985": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Save ", ["count"], " entry"],
+        "other": ["Save ", ["count"], " entries"]
+      }
+    ]
+  ],
+  "03e3d024754b6dec": "Failed to save memory entries.",
+  "4bd91fe7a9ced9c6": "Saved to memory",
+  "df03aaea3025d9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Saved ", ["count"], " memory entry."],
+        "other": ["Saved ", ["count"], " memory entries."]
+      }
+    ]
+  ],
+  "4810a30ceea7f1c6": "Hub",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -4041,6 +4083,7 @@
   ],
   "46215f972e430c49": "Guest",
   "6852a074969dc277": "No conversation yet",
+  "dcf97fbe0f36d754": "Send a message to start this conversation.",
   "6b6c65f2ed1d5b86": "Ask the agent to inspect the repo, run a command, or continue the active thread.",
   "f3867dc4375508d8": "Side chats",
   "45c215da3febd92d": "Delete side chat",
@@ -8409,6 +8452,7 @@
   ],
   "06a6837ef2355d03": "Checking saved environments on this device.",
   "476fd625ccf17b09": "No environments connected",
+  "69eff47d0c8a5098": "Add an environment to load projects and start sessions.",
   "e5739bec88e46560": "Add an environment to load projects and start coding sessions.",
   "b0a2aea74890dbd9": "Environment unavailable",
   "a1b1ad7638c27b05": "The saved environment is offline. Check the URL or start the environment, then retry.",
@@ -8417,7 +8461,6 @@
   "552e6bb504844616": "Loading projects and threads from the saved environment.",
   "78ae0b1006dcefe8": "No projects found",
   "f5fc4bc69775b43d": "The connected environment did not report any projects.",
-  "7c2012f984145017": "Create a task to start a new coding runtime in one of your connected projects.",
   "693b52d94887fcc3": "Microphone access is required for voice input. Allow access in your browser or system settings and try again.",
   "32797e6594b78e39": "Voice transcription is still finishing. Try again shortly.",
   "e0296e22375fb2af": "Voice transcription is not available for this language.",
@@ -13906,6 +13949,10 @@
   "8a4854e7c82b6069": "Shows the goal objective and usage",
   "48be2e3b88eaa9d1": "Select",
   "eef86042b35e9374": "Select threads",
+  "44ba078ec2c9b81e": "All",
+  "ab7e44787651c722": "Personal",
+  "d99f361526092fbc": "Coding",
+  "58a3e30c9287178b": "External",
   "e881e0167d419c25": [["title"], " (selected)"],
   "d94129ffe0e9924e": [["title"], " (not selected)"],
   "4155b76a259950e4": ["Settle (", ["count"], ")"],

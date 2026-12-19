@@ -17,8 +17,68 @@ const HERMES_SENSITIVE_FILES = new Set(["auth.json", "auth.lock", "log_hash_salt
 
 const HOME_SENSITIVE_SUBDIRS = [[".ssh"], [".gnupg"], [".aws"], [".config", "gh"]] as const;
 
+export const HERMES_PROFILE_SLUG_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,52}$/;
+
 export function expandPersonalPath(rawPath: string, homeDir: string): string {
   return expandHomePath(rawPath.trim(), homeDir);
+}
+
+export function normalizeHermesProfileId(
+  raw?: string | undefined,
+): Effect.Effect<string | undefined, PersonalAgentHubError> {
+  const trimmed = raw?.trim() ?? "";
+  if (trimmed.length === 0 || trimmed === "default" || trimmed === "main") {
+    return Effect.succeed(undefined);
+  }
+  if (!HERMES_PROFILE_SLUG_PATTERN.test(trimmed)) {
+    return Effect.fail(
+      new PersonalAgentHubError({
+        code: "invalid_input",
+        detail: `Invalid Hermes profile id '${raw}'.`,
+      }),
+    );
+  }
+  return Effect.succeed(trimmed);
+}
+
+export function resolvePrimaryHermesHome(input: {
+  readonly homeDir: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly pathApi: Path.Path;
+}): string {
+  const raw = input.env.HERMES_HOME?.trim();
+  return raw
+    ? input.pathApi.resolve(expandPersonalPath(raw, input.homeDir))
+    : input.pathApi.join(input.homeDir, ".hermes");
+}
+
+export function resolveProfileHermesHome(input: {
+  readonly profileId?: string | undefined;
+  readonly homeDir: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly pathApi: Path.Path;
+}): Effect.Effect<
+  {
+    readonly hermesHome: string;
+    readonly primaryHermesHome: string;
+    readonly normalizedProfileId: string | undefined;
+  },
+  PersonalAgentHubError
+> {
+  return normalizeHermesProfileId(input.profileId).pipe(
+    Effect.map((normalizedProfileId) => {
+      const primaryHermesHome = resolvePrimaryHermesHome(input);
+      const hermesHome =
+        normalizedProfileId === undefined
+          ? primaryHermesHome
+          : input.pathApi.join(primaryHermesHome, "profiles", normalizedProfileId);
+      return {
+        hermesHome,
+        primaryHermesHome,
+        normalizedProfileId,
+      };
+    }),
+  );
 }
 
 function isBlockedInHermesHome(candidate: string, hermesHome: string, pathApi: Path.Path): boolean {

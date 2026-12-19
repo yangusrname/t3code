@@ -73,6 +73,7 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
+import { classifyThreadDomain } from "@t3tools/shared/threadDomain";
 import { msg } from "gt-i18n";
 import {
   useCallback,
@@ -107,7 +108,7 @@ import {
   markLiveThreadShellSubmitted,
 } from "../../platform/startupTrace.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { beginNewChat, selectNewChatProject } from "../../state/newChat.ts";
+import { beginNewChat } from "../../state/newChat.ts";
 import {
   showMoreOlderSettled,
   useOlderSettledShelf,
@@ -152,6 +153,7 @@ import {
   NavigationBar,
   useSearchField,
 } from "../../ui/NavigationBar.tsx";
+import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
@@ -197,6 +199,18 @@ import {
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
+
+type ThreadDomainFilter = "all" | "personal" | "coding" | "external";
+
+function isExternalThread(thread: EnvironmentThreadShell): boolean {
+  return (
+    thread.linkOrigin != null ||
+    thread.delegatedFrom != null ||
+    thread.source.creationSource === "mcp" ||
+    thread.source.creationSource === "provider" ||
+    thread.source.creationSource === "server"
+  );
+}
 
 type ShelfKind = "working" | "snoozed" | "settled";
 
@@ -621,6 +635,7 @@ function ChatsContent() {
       : null;
   const selectedThreadKey = useSidebarRowThreadKey(openSplitThreadKey);
   const [query, setQuery] = useState("");
+  const [domainFilter, setDomainFilter] = useState<ThreadDomainFilter>("all");
   const searchQuery = query.trim();
   const searching = searchQuery !== "";
   // Results read live rows, so the held list is off screen and catches up meanwhile.
@@ -698,15 +713,33 @@ function ChatsContent() {
     }
     return keys;
   }, [personalAgentHistoryThreads, personalAgentThreadKey]);
-  const threads = useMemo(
-    () =>
-      personalAgentThreadKeys.size === 0 || searching
+  const threads = useMemo(() => {
+    if (domainFilter === "all") {
+      return personalAgentThreadKeys.size === 0 || searching
         ? allThreads
         : allThreads.filter(
             (thread) => !personalAgentThreadKeys.has(`${thread.environmentId}:${thread.id}`),
-          ),
-    [allThreads, personalAgentThreadKeys, searching],
-  );
+          );
+    }
+    if (domainFilter === "external") {
+      return allThreads.filter(isExternalThread);
+    }
+    return allThreads.filter((thread) => {
+      const config = serverConfigs.get(thread.environmentId);
+      const isHermesProvider =
+        config?.providers.find((provider) => provider.instanceId === thread.providerInstanceId)
+          ?.driver === "hermes";
+      const domain = classifyThreadDomain({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        personalProjectId: config?.settings.personalAgent.projectId ?? null,
+        personalThreadId: config?.settings.personalAgent.threadId ?? null,
+        providerInstanceId: thread.providerInstanceId,
+        isHermesProvider,
+      });
+      return domain === domainFilter;
+    });
+  }, [allThreads, domainFilter, personalAgentThreadKeys, searching, serverConfigs]);
   const allPendingTasks = useAtomValueWhileVisible(pendingTasksAtom, focused);
   const pendingOrder = useAtomValue(pendingThreadOrderAtom);
   const projects = useAtomValueWhileVisible(environmentProjects.projectsAtom, focused);
@@ -1340,8 +1373,11 @@ function ChatsContent() {
     });
   }, []);
   const startNewThreadInProject = useCallback((project: HomeProjectScope["representative"]) => {
-    beginNewChat();
-    selectNewChatProject(project.environmentId, project.id);
+    beginNewChat({
+      domain: "coding",
+      environmentId: project.environmentId,
+      projectId: project.id,
+    });
     openNewChatWithDraft();
   }, []);
   const olderSettledState = olderSettledShelf.loading
@@ -1391,10 +1427,25 @@ function ChatsContent() {
                       : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
                   detail: m(msg("Choose another environment or create a new task.")),
                 }
-              : {
-                  title: m(msg("No threads yet")),
-                  detail: m(msg("Create a task to start a new coding session.")),
-                };
+              : domainFilter === "personal"
+                ? {
+                    title: m(msg("No personal chats yet")),
+                    detail: m(msg("Start a chat with your personal agent.")),
+                  }
+                : domainFilter === "coding"
+                  ? {
+                      title: m(msg("No coding threads yet")),
+                      detail: m(msg("Open a project to start a coding session.")),
+                    }
+                  : domainFilter === "external"
+                    ? {
+                        title: m(msg("No external threads yet")),
+                        detail: m(msg("Threads started via MCP, links, or providers appear here.")),
+                      }
+                    : {
+                        title: m(msg("No threads yet")),
+                        detail: m(msg("Start a personal chat or open a project to begin.")),
+                      };
 
   const [rows] = useState(() => new ListDataSource<Rows>({ isContentEqualByType: rowContent }));
   const [noticeClearance, setNoticeClearance] = useState(0);
@@ -1447,6 +1498,7 @@ function ChatsContent() {
   );
 
   const hasAnyThreads =
+    domainFilter !== "all" ||
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
     layout.settledCount > 0 ||
@@ -1940,7 +1992,38 @@ function ChatsContent() {
           : {})}
         railCompose
       />
-      {personalAgentEntry !== null && !searching && !selectionMode ? (
+      {!searching && !selectionMode ? (
+        <View
+          layout={{
+            paddingLeft: 16,
+            paddingRight: 16,
+            paddingTop: 6,
+            paddingBottom: 6,
+          }}
+        >
+          <SegmentedControl
+            compact
+            options={[
+              { value: "all" as const, label: m(msg({ context: "thread domain filter" })`All`) },
+              {
+                value: "personal" as const,
+                label: m(msg({ context: "thread domain filter" })`Personal`),
+              },
+              {
+                value: "coding" as const,
+                label: m(msg({ context: "thread domain filter" })`Coding`),
+              },
+              {
+                value: "external" as const,
+                label: m(msg({ context: "thread domain filter" })`External`),
+              },
+            ]}
+            selected={domainFilter}
+            onSelect={setDomainFilter}
+          />
+        </View>
+      ) : null}
+      {personalAgentEntry !== null && domainFilter === "all" && !searching && !selectionMode ? (
         <PersonalAgentCard
           settings={personalAgentEntry.settings}
           thread={personalAgentThread}

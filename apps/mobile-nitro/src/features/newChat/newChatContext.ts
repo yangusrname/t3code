@@ -121,11 +121,14 @@ export function useNewChatContext(draft: NewChatDraft) {
     (project) => !isScratchProject(project, config?.scratchWorkspaceRoot),
   );
   const latestProject = useDefaultProject(environmentId, projects);
-  const fallbackProject = useLastProject
-    ? latestProject
-    : projects.length === 1
-      ? (projects[0] ?? null)
-      : null;
+  const fallbackProject =
+    draft.domain === "personal"
+      ? null
+      : useLastProject
+        ? latestProject
+        : projects.length === 1
+          ? (projects[0] ?? null)
+          : null;
   const explicitProject =
     draft.projectId === null
       ? null

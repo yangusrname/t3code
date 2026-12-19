@@ -1654,6 +1654,24 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:delete-personal-agent-hermes-cron",
       tag: WS_METHODS.personalAgentDeleteHermesCron,
     }),
+    personalAgentInbox: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-inbox",
+      tag: WS_METHODS.personalAgentListInbox,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentInbox: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-inbox",
+      tag: WS_METHODS.personalAgentListInbox,
+    }),
+    markPersonalAgentInboxRead: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:mark-personal-agent-inbox-read",
+      tag: WS_METHODS.personalAgentMarkInboxRead,
+    }),
+    continuePersonalAgentInboxItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:continue-personal-agent-inbox-item",
+      tag: WS_METHODS.personalAgentContinueInboxItem,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     personalAgentBriefings: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:personal-agent-briefings",
       tag: WS_METHODS.personalAgentListBriefings,

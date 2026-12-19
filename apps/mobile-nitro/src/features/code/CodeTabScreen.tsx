@@ -54,9 +54,9 @@ function ProjectsSectionView() {
   const startCodingChat = (group?: ProjectGroup<EnvironmentProject>) => {
     const primary = group?.members[0]?.project;
     if (primary !== undefined) {
-      selectNewChatProject(primary.environmentId, primary.id);
+      selectNewChatProject(primary.environmentId, primary.id, "coding");
     } else {
-      beginNewChat();
+      beginNewChat({ domain: "coding" });
     }
     navigation.push("NewChat", undefined);
   };

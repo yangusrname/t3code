@@ -120,6 +120,8 @@
   "78d84dfb70888176": "La requête à l’environnement a échoué.",
   "f5367df81d216e89": "La requête a échoué. Réessayez.",
   "34cdfb23f52ff218": "Choisissez d’abord un projet.",
+  "a6e13c4822a7e4ce": "Cancelled.",
+  "cdacb72e44c4fa7d": "Could not start a personal chat.",
   "a2a632e48a4cb54c": "Ce projet n’est pas encore chargé.",
   "8ad88d03b55218b9": "Aucun modèle n’est disponible dans cet environnement.",
   "adfbaeb670de7c00": "Les brouillons sont conservés dans cette session, mais n’ont pas pu être enregistrés sur cet appareil.",
@@ -631,7 +633,14 @@
   "474b1f525959ccda": "Choisissez un autre projet ou créez une nouvelle tâche.",
   "988b9a7158aeaf53": "Aucun fil dans cet environnement",
   "ab2bc227a65b87d3": "Choisissez un autre environnement ou créez une nouvelle tâche.",
+  "c27310440832f6e1": "No personal chats yet",
+  "253f0e79314e84da": "Start a chat with your personal agent.",
+  "2f76f4ee53143907": "No coding threads yet",
+  "04489e73ef8da01d": "Open a project to start a coding session.",
+  "733568026e3271f6": "No external threads yet",
+  "734c000f0bd6fdf7": "Threads started via MCP, links, or providers appear here.",
   "2451a27fb2dd15e8": "Aucun fil pour l’instant",
+  "b435442da84595c5": "Start a personal chat or open a project to begin.",
   "d9f2653c30769c69": "Créez une tâche pour démarrer une nouvelle session de code.",
   "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "Rechercher des fils",
@@ -1006,6 +1015,8 @@
   "d485924edc843cf7": "Impossible de démarrer sans projet",
   "e899c19bd86a5f78": "Le dossier des fils sans projet n’a pas pu être créé.",
   "985e9f1dac7c604e": "Rechercher des projets",
+  "14e091cf1f3c295a": "Personal (Hermes)",
+  "7db40e1721155f57": "Chat without a coding repository",
   "6a34c0d17c259cc9": "Aucun projet",
   "b9a1a613925b45ad": "Démarrer une tâche sans projet",
   "784b49560c5d717d": "Aucun projet pour le moment",
@@ -1052,7 +1063,8 @@
   "83a00a8b00f571db": "Checkout actuel",
   "715bb3406a22f84d": "Chaque dépôt part de sa propre branche par défaut",
   "5f0a36b3db7db055": "Ouvrir les fichiers",
-  "265adff271fa10c4": "Connectez un environnement dans les Paramètres pour démarrer un fil.",
+  "77276b5b0f876c19": "Connect an environment in Settings to start a chat.",
+  "b3fbaeaca257fcca": "How can I help today?",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Démarrage…",
   "10f33cd033e597a3": [["environment"], " n’a pas encore de projets."],
@@ -4094,6 +4106,36 @@
       }
     ]
   ],
+  "c45dcf56aa7e14a9": "Deliverables",
+  "82a495bb8d75d00b": "Could not load deliverables.",
+  "b383ef6e8e3aef87": "No deliverables found in this thread yet.",
+  "ea5a24a80e1923c5": "Distill to memory",
+  "adb23c6806d4626a": "Could not extract memory candidates.",
+  "7e00e30498695ef8": "No new memory candidates were detected in recent messages.",
+  "d28b2d2e45fcd54f": "Distill thread to memory",
+  "f2e5263a6aea0985": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Save ", ["count"], " entry"],
+        "other": ["Save ", ["count"], " entries"]
+      }
+    ]
+  ],
+  "03e3d024754b6dec": "Failed to save memory entries.",
+  "4bd91fe7a9ced9c6": "Saved to memory",
+  "df03aaea3025d9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Saved ", ["count"], " memory entry."],
+        "other": ["Saved ", ["count"], " memory entries."]
+      }
+    ]
+  ],
+  "4810a30ceea7f1c6": "Hub",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -4118,6 +4160,7 @@
   ],
   "46215f972e430c49": "Invité",
   "6852a074969dc277": "Aucune conversation pour l’instant",
+  "dcf97fbe0f36d754": "Send a message to start this conversation.",
   "6b6c65f2ed1d5b86": "Demandez à l’agent d’inspecter le dépôt, de lancer une commande ou de poursuivre le fil actif.",
   "f3867dc4375508d8": "Discussions annexes",
   "45c215da3febd92d": "Supprimer la discussion annexe",
@@ -8621,6 +8664,7 @@
   ],
   "06a6837ef2355d03": "Vérification des environnements enregistrés sur cet appareil.",
   "476fd625ccf17b09": "Aucun environnement connecté",
+  "69eff47d0c8a5098": "Add an environment to load projects and start sessions.",
   "e5739bec88e46560": "Ajoutez un environnement pour charger des projets et démarrer des sessions de code.",
   "b0a2aea74890dbd9": "Environnement indisponible",
   "a1b1ad7638c27b05": "L’environnement enregistré est hors ligne. Vérifiez l’URL ou démarrez l’environnement, puis réessayez.",
@@ -8629,7 +8673,6 @@
   "552e6bb504844616": "Chargement des projets et des fils depuis l’environnement enregistré.",
   "78ae0b1006dcefe8": "Aucun projet trouvé",
   "f5fc4bc69775b43d": "L’environnement connecté n’a signalé aucun projet.",
-  "7c2012f984145017": "Créez une tâche pour démarrer un nouvel environnement de code dans l’un de vos projets connectés.",
   "693b52d94887fcc3": "L’accès au micro est nécessaire pour la saisie vocale. Autorisez-le dans les paramètres de votre navigateur ou de votre système, puis réessayez.",
   "32797e6594b78e39": "La transcription vocale n’est pas encore terminée. Réessayez dans un instant.",
   "e0296e22375fb2af": "La transcription vocale n’est pas disponible pour cette langue.",
@@ -14172,6 +14215,10 @@
   "8a4854e7c82b6069": "Affiche l’objectif et l’utilisation",
   "48be2e3b88eaa9d1": "Sélectionner",
   "eef86042b35e9374": "Sélectionner des fils",
+  "44ba078ec2c9b81e": "All",
+  "ab7e44787651c722": "Personal",
+  "d99f361526092fbc": "Coding",
+  "58a3e30c9287178b": "External",
   "e881e0167d419c25": [["title"], " (sélectionné)"],
   "d94129ffe0e9924e": [["title"], " (non sélectionné)"],
   "4155b76a259950e4": ["Clore (", ["count"], ")"],

@@ -111,6 +111,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.personalAgentListSkills]: AuthOrchestrationReadScope,
   [WS_METHODS.personalAgentGetSkill]: AuthOrchestrationReadScope,
   [WS_METHODS.personalAgentListAutomations]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListInbox]: AuthOrchestrationReadScope,
   [WS_METHODS.personalAgentListBriefings]: AuthOrchestrationReadScope,
   [WS_METHODS.personalAgentGetHostTasks]: AuthOrchestrationReadScope,
   [WS_METHODS.personalAgentSearchSkillHub]: AuthOrchestrationReadScope,

@@ -193,10 +193,23 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
     dismissKeyboard();
     navigation.push("AddProject", environmentId === null ? undefined : { environmentId });
   };
+  const choosePersonal = () => {
+    scratchRequest.current += 1;
+    dismissKeyboard();
+    updateNewChat({
+      domain: "personal",
+      projectId: null,
+      workspaceMode: "local",
+      baseBranch: null,
+      repositories: null,
+    });
+    navigation.goBack();
+  };
   const choose = (project: EnvironmentProject) => {
     scratchRequest.current += 1;
     dismissKeyboard();
     updateNewChat({
+      domain: "coding",
       environmentId: project.environmentId,
       projectId: project.id,
       baseBranch: null,
@@ -227,6 +240,7 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
       return;
     }
     updateNewChat({
+      domain: "coding",
       environmentId: result.value.environmentId,
       projectId: result.value.id,
       workspaceMode: "local",
@@ -251,6 +265,14 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
             })}
       />
       <ScrollPage gap={12} paddingTop={8} paddingBottom={36} paddingHorizontal={20}>
+        <GroupedSection key="personal">
+          <PickerRow
+            leading={<Icon name="sparkles" size={18} color={theme.iconMuted} />}
+            title={m(msg("Personal (Hermes)"))}
+            subtitle={m(msg("Chat without a coding repository"))}
+            onPress={choosePersonal}
+          />
+        </GroupedSection>
         {context.scratchOffered && listed.length > 0 ? (
           <GroupedSection key="scratch">
             <PickerRow

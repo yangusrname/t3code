@@ -176,6 +176,7 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
       const started = await startNewChat({
         draft: {
           threadId,
+          domain: "coding",
           environmentId: request.environmentId,
           projectId: request.projectId,
           workspaceMode: null,

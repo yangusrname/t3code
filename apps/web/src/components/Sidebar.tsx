@@ -72,14 +72,16 @@ import {
 import {
   AuthOrchestrationOperateScope,
   hasEnabledHermesProvider,
+  isHermesProviderInstance,
   type ContextMenuSource,
   type ScopedThreadRef,
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
+import { classifyThreadDomain } from "@t3tools/shared/threadDomain";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { BotIcon, ChevronDownIcon, PlusIcon, SlidersHorizontalIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -93,7 +95,14 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
+import {
+  type AnyRouter,
+  type HistoryState,
+  Link,
+  useMatches,
+  useRouter,
+} from "@tanstack/react-router";
+import { Button } from "./ui/button";
 
 import {
   isAtomCommandInterrupted,
@@ -1053,6 +1062,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reportFailure: false,
   });
   const [personalAgentBusy, setPersonalAgentBusy] = useState(false);
+  const [domainFilter, setDomainFilter] = useState<"all" | "personal" | "coding" | "external">(
+    "all",
+  );
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -1297,10 +1309,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     personalAgentThreadKeys.add(personalAgentThreadKey);
   }
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
-  const baseListedThreads =
-    personalAgentThreadKeys.size === 0 || isSearchingThreads
-      ? threads
-      : threads.filter((thread) => !personalAgentThreadKeys.has(threadShellKey(thread)));
+  const baseListedThreads = (() => {
+    if (domainFilter === "all") {
+      return personalAgentThreadKeys.size === 0 || isSearchingThreads
+        ? threads
+        : threads.filter((thread) => !personalAgentThreadKeys.has(threadShellKey(thread)));
+    }
+    if (domainFilter === "external") {
+      return threads.filter(
+        (thread) =>
+          thread.linkOrigin != null ||
+          thread.delegatedFrom != null ||
+          thread.source.creationSource === "mcp" ||
+          thread.source.creationSource === "provider" ||
+          thread.source.creationSource === "server",
+      );
+    }
+    return threads.filter((thread) => {
+      const config = serverConfigs.get(thread.environmentId);
+      const providerInstance = config?.settings.providerInstances[thread.providerInstanceId];
+      const isHermesProvider =
+        providerInstance !== undefined && isHermesProviderInstance(providerInstance);
+      const domain = classifyThreadDomain({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        personalProjectId: config?.settings.personalAgent.projectId ?? null,
+        personalThreadId: config?.settings.personalAgent.threadId ?? null,
+        providerInstanceId: thread.providerInstanceId,
+        isHermesProvider,
+      });
+      return domain === domainFilter;
+    });
+  })();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
       ? baseListedThreads
@@ -3718,6 +3758,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    if (projects.length === 0) {
+      void handleOpenPersonalAgent();
+      return;
+    }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
@@ -3784,17 +3828,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) setOpenMobile(false);
     void navigateToThread(scopeThreadRef(personalAgentEntry.environmentId, result.value.threadId));
   };
-
-  const openPersonalAgentFromGlobalHotkey = useStableCallback(() => {
-    void handleOpenPersonalAgent();
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to desktop global hotkey / tray event
-  useEffect(() => {
-    const onOpenPersonalAgent = () => openPersonalAgentFromGlobalHotkey();
-    window.addEventListener("t3:open-personal-agent", onOpenPersonalAgent);
-    return () => window.removeEventListener("t3:open-personal-agent", onOpenPersonalAgent);
-  }, [openPersonalAgentFromGlobalHotkey]);
 
   const handleRolloverPersonalAgent = async () => {
     if (!personalAgentEntry || personalAgentBusy) return;
@@ -3900,7 +3933,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              newThreadDisabled={false}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
@@ -3924,7 +3957,75 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            {personalAgentEntry ? (
+            <div className="mt-1.5 flex items-center gap-1 px-1">
+              <Button
+                size="xs"
+                variant="ghost"
+                render={
+                  <Link
+                    to="/personal-agent"
+                    search={{
+                      ...(personalAgentEntry ? { env: personalAgentEntry.environmentId } : {}),
+                      tab: "overview",
+                    }}
+                  />
+                }
+              >
+                <BotIcon />
+                <span>
+                  <T>Agents</T>
+                </span>
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                render={
+                  <Link
+                    to="/personal-agent"
+                    search={personalAgentEntry ? { env: personalAgentEntry.environmentId } : {}}
+                  />
+                }
+              >
+                <SlidersHorizontalIcon />
+                <span>
+                  <T>Hub</T>
+                </span>
+              </Button>
+            </div>
+            {!isSearchingThreads ? (
+              <div
+                role="tablist"
+                aria-label={gt`Filter chats by domain`}
+                className="mt-1 flex flex-wrap items-center gap-1 px-1"
+              >
+                {(
+                  [
+                    { value: "all", label: gt({ context: "thread domain filter" })`All` },
+                    {
+                      value: "personal",
+                      label: gt({ context: "thread domain filter" })`Personal`,
+                    },
+                    { value: "coding", label: gt({ context: "thread domain filter" })`Coding` },
+                    {
+                      value: "external",
+                      label: gt({ context: "thread domain filter" })`External`,
+                    },
+                  ] as const
+                ).map((option) => (
+                  <Button
+                    key={option.value}
+                    role="tab"
+                    aria-selected={domainFilter === option.value}
+                    size="xs"
+                    variant={domainFilter === option.value ? "secondary" : "ghost"}
+                    onClick={() => setDomainFilter(option.value)}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            {personalAgentEntry && domainFilter === "all" ? (
               <SidebarPersonalAgentCard
                 environmentId={personalAgentEntry.environmentId}
                 settings={personalAgentEntry.settings}

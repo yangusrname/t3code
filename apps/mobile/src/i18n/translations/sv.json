@@ -116,6 +116,8 @@
   "78d84dfb70888176": "Miljöbegäran misslyckades.",
   "f5367df81d216e89": "Begäran misslyckades. Försök igen.",
   "34cdfb23f52ff218": "Välj ett projekt först.",
+  "a6e13c4822a7e4ce": "Cancelled.",
+  "cdacb72e44c4fa7d": "Could not start a personal chat.",
   "a2a632e48a4cb54c": "Projektet har inte lästs in än.",
   "8ad88d03b55218b9": "Ingen modell är tillgänglig i den här miljön.",
   "adfbaeb670de7c00": "Utkasten behålls i den här sessionen men kunde inte sparas på den här enheten.",
@@ -627,7 +629,14 @@
   "474b1f525959ccda": "Välj ett annat projekt eller skapa en ny uppgift.",
   "988b9a7158aeaf53": "Inga trådar i den här miljön",
   "ab2bc227a65b87d3": "Välj en annan miljö eller skapa en ny uppgift.",
+  "c27310440832f6e1": "No personal chats yet",
+  "253f0e79314e84da": "Start a chat with your personal agent.",
+  "2f76f4ee53143907": "No coding threads yet",
+  "04489e73ef8da01d": "Open a project to start a coding session.",
+  "733568026e3271f6": "No external threads yet",
+  "734c000f0bd6fdf7": "Threads started via MCP, links, or providers appear here.",
   "2451a27fb2dd15e8": "Inga trådar än",
+  "b435442da84595c5": "Start a personal chat or open a project to begin.",
   "d9f2653c30769c69": "Skapa en uppgift för att starta en ny kodsession.",
   "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "Sök trådar",
@@ -993,6 +1002,8 @@
   "d485924edc843cf7": "Kunde inte starta utan ett projekt",
   "e899c19bd86a5f78": "Mappen för trådar utan projekt kunde inte skapas.",
   "985e9f1dac7c604e": "Sök projekt",
+  "14e091cf1f3c295a": "Personal (Hermes)",
+  "7db40e1721155f57": "Chat without a coding repository",
   "6a34c0d17c259cc9": "Inget projekt",
   "b9a1a613925b45ad": "Starta en uppgift utan projekt",
   "784b49560c5d717d": "Inga projekt ännu",
@@ -1039,7 +1050,8 @@
   "83a00a8b00f571db": "Aktuell utcheckning",
   "715bb3406a22f84d": "Varje repo utgår från sin egen standardgren",
   "5f0a36b3db7db055": "Öppna filer",
-  "265adff271fa10c4": "Anslut en miljö i Inställningar för att starta en tråd.",
+  "77276b5b0f876c19": "Connect an environment in Settings to start a chat.",
+  "b3fbaeaca257fcca": "How can I help today?",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "Startar…",
   "10f33cd033e597a3": [["environment"], " har inga projekt än."],
@@ -4054,6 +4066,36 @@
       }
     ]
   ],
+  "c45dcf56aa7e14a9": "Deliverables",
+  "82a495bb8d75d00b": "Could not load deliverables.",
+  "b383ef6e8e3aef87": "No deliverables found in this thread yet.",
+  "ea5a24a80e1923c5": "Distill to memory",
+  "adb23c6806d4626a": "Could not extract memory candidates.",
+  "7e00e30498695ef8": "No new memory candidates were detected in recent messages.",
+  "d28b2d2e45fcd54f": "Distill thread to memory",
+  "f2e5263a6aea0985": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Save ", ["count"], " entry"],
+        "other": ["Save ", ["count"], " entries"]
+      }
+    ]
+  ],
+  "03e3d024754b6dec": "Failed to save memory entries.",
+  "4bd91fe7a9ced9c6": "Saved to memory",
+  "df03aaea3025d9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Saved ", ["count"], " memory entry."],
+        "other": ["Saved ", ["count"], " memory entries."]
+      }
+    ]
+  ],
+  "4810a30ceea7f1c6": "Hub",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -4078,6 +4120,7 @@
   ],
   "46215f972e430c49": "Gäst",
   "6852a074969dc277": "Ingen konversation än",
+  "dcf97fbe0f36d754": "Send a message to start this conversation.",
   "6b6c65f2ed1d5b86": "Be agenten granska repot, köra ett kommando eller fortsätta den aktiva tråden.",
   "f3867dc4375508d8": "Sidochattar",
   "45c215da3febd92d": "Ta bort sidochatt",
@@ -8507,6 +8550,7 @@
   ],
   "06a6837ef2355d03": "Kontrollerar sparade miljöer på den här enheten.",
   "476fd625ccf17b09": "Inga miljöer anslutna",
+  "69eff47d0c8a5098": "Add an environment to load projects and start sessions.",
   "e5739bec88e46560": "Lägg till en miljö för att läsa in projekt och starta kodsessioner.",
   "b0a2aea74890dbd9": "Miljön är inte tillgänglig",
   "a1b1ad7638c27b05": "Den sparade miljön är offline. Kontrollera URL:en eller starta miljön och försök sedan igen.",
@@ -8515,7 +8559,6 @@
   "552e6bb504844616": "Läser in projekt och trådar från den sparade miljön.",
   "78ae0b1006dcefe8": "Inga projekt hittades",
   "f5fc4bc69775b43d": "Den anslutna miljön rapporterade inga projekt.",
-  "7c2012f984145017": "Skapa en uppgift för att starta en ny kodkörning i ett av dina anslutna projekt.",
   "693b52d94887fcc3": "Mikrofonåtkomst krävs för röstinmatning. Tillåt åtkomst i webbläsarens eller systemets inställningar och försök igen.",
   "32797e6594b78e39": "Rösttranskriberingen håller fortfarande på att slutföras. Försök igen snart.",
   "e0296e22375fb2af": "Rösttranskribering är inte tillgänglig för det här språket.",
@@ -14004,6 +14047,10 @@
   "8a4854e7c82b6069": "Visar målbeskrivning och användning",
   "48be2e3b88eaa9d1": "Markera",
   "eef86042b35e9374": "Markera trådar",
+  "44ba078ec2c9b81e": "All",
+  "ab7e44787651c722": "Personal",
+  "d99f361526092fbc": "Coding",
+  "58a3e30c9287178b": "External",
   "e881e0167d419c25": [["title"], " (markerad)"],
   "d94129ffe0e9924e": [["title"], " (inte markerad)"],
   "4155b76a259950e4": ["Markera som klar (", ["count"], ")"],

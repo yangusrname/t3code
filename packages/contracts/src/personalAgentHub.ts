@@ -53,7 +53,13 @@ export const PersonalAgentSoulDocument = Schema.Struct({
 });
 export type PersonalAgentSoulDocument = typeof PersonalAgentSoulDocument.Type;
 
+export const PersonalAgentProfileInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type PersonalAgentProfileInput = typeof PersonalAgentProfileInput.Type;
+
 export const PersonalAgentSaveSoulInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   content: Schema.String,
   expectedEtag: Schema.optionalKey(Schema.String),
 });
@@ -89,6 +95,7 @@ export const PersonalAgentMemorySnapshot = Schema.Struct({
 export type PersonalAgentMemorySnapshot = typeof PersonalAgentMemorySnapshot.Type;
 
 export const PersonalAgentSaveMemoryInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   scope: PersonalAgentMemoryScope,
   raw: Schema.String,
   expectedEtag: Schema.optionalKey(Schema.String),
@@ -96,6 +103,7 @@ export const PersonalAgentSaveMemoryInput = Schema.Struct({
 export type PersonalAgentSaveMemoryInput = typeof PersonalAgentSaveMemoryInput.Type;
 
 export const PersonalAgentUpsertMemoryEntryInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   scope: PersonalAgentMemoryScope,
   index: Schema.optionalKey(NonNegativeInt),
   content: TrimmedNonEmptyString,
@@ -104,6 +112,7 @@ export const PersonalAgentUpsertMemoryEntryInput = Schema.Struct({
 export type PersonalAgentUpsertMemoryEntryInput = typeof PersonalAgentUpsertMemoryEntryInput.Type;
 
 export const PersonalAgentDeleteMemoryEntryInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   scope: PersonalAgentMemoryScope,
   index: NonNegativeInt,
   expectedEtag: Schema.optionalKey(Schema.String),
@@ -117,6 +126,7 @@ export const PersonalAgentDistillCandidate = Schema.Struct({
 export type PersonalAgentDistillCandidate = typeof PersonalAgentDistillCandidate.Type;
 
 export const PersonalAgentDistillThreadInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   threadId: ThreadId,
   applyEntries: Schema.optionalKey(Schema.Array(PersonalAgentDistillCandidate)),
 });
@@ -210,17 +220,20 @@ export const PersonalSkillsListResult = Schema.Struct({
 export type PersonalSkillsListResult = typeof PersonalSkillsListResult.Type;
 
 export const PersonalSkillGetInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   id: TrimmedNonEmptyString,
 });
 export type PersonalSkillGetInput = typeof PersonalSkillGetInput.Type;
 
 export const PersonalSkillToggleInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   id: TrimmedNonEmptyString,
   enabled: Schema.Boolean,
 });
 export type PersonalSkillToggleInput = typeof PersonalSkillToggleInput.Type;
 
 export const PersonalSkillSaveInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   id: TrimmedNonEmptyString,
   content: Schema.String,
   expectedEtag: Schema.optionalKey(Schema.String),
@@ -228,6 +241,7 @@ export const PersonalSkillSaveInput = Schema.Struct({
 export type PersonalSkillSaveInput = typeof PersonalSkillSaveInput.Type;
 
 export const PersonalSkillLockInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   id: TrimmedNonEmptyString,
   locked: Schema.Boolean,
 });
@@ -256,6 +270,7 @@ export const PersonalAutomationsListResult = Schema.Struct({
 export type PersonalAutomationsListResult = typeof PersonalAutomationsListResult.Type;
 
 export const PersonalHermesCronUpsertInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   id: Schema.optionalKey(TrimmedNonEmptyString),
   name: TrimmedNonEmptyString,
   schedule: TrimmedNonEmptyString,
@@ -265,12 +280,14 @@ export const PersonalHermesCronUpsertInput = Schema.Struct({
 export type PersonalHermesCronUpsertInput = typeof PersonalHermesCronUpsertInput.Type;
 
 export const PersonalHermesCronToggleInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   id: TrimmedNonEmptyString,
   enabled: Schema.Boolean,
 });
 export type PersonalHermesCronToggleInput = typeof PersonalHermesCronToggleInput.Type;
 
 export const PersonalHermesCronIdInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   id: TrimmedNonEmptyString,
 });
 export type PersonalHermesCronIdInput = typeof PersonalHermesCronIdInput.Type;
@@ -332,7 +349,58 @@ export const PersonalHostTasksSnapshot = Schema.Struct({
 });
 export type PersonalHostTasksSnapshot = typeof PersonalHostTasksSnapshot.Type;
 
+export const PersonalInboxItem = Schema.Struct({
+  sessionId: TrimmedNonEmptyString,
+  jobId: Schema.String,
+  jobName: Schema.String,
+  deliveredAt: Schema.Number,
+  preview: Schema.String,
+  unread: Schema.Boolean,
+  running: Schema.Boolean,
+});
+export type PersonalInboxItem = typeof PersonalInboxItem.Type;
+
+export const PersonalInboxListInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
+  limit: Schema.optionalKey(
+    NonNegativeInt.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(200)),
+  ),
+});
+export type PersonalInboxListInput = typeof PersonalInboxListInput.Type;
+
+export const PersonalInboxListResult = Schema.Struct({
+  items: Schema.Array(PersonalInboxItem),
+  unreadCount: NonNegativeInt,
+});
+export type PersonalInboxListResult = typeof PersonalInboxListResult.Type;
+
+export const PersonalInboxMarkReadInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
+  sessionId: TrimmedNonEmptyString,
+  read: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalInboxMarkReadInput = typeof PersonalInboxMarkReadInput.Type;
+
+export const PersonalInboxMarkReadResult = Schema.Struct({
+  sessionId: TrimmedNonEmptyString,
+  unread: Schema.Boolean,
+});
+export type PersonalInboxMarkReadResult = typeof PersonalInboxMarkReadResult.Type;
+
+export const PersonalInboxContinueInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
+  sessionId: TrimmedNonEmptyString,
+  replyText: TrimmedNonEmptyString,
+});
+export type PersonalInboxContinueInput = typeof PersonalInboxContinueInput.Type;
+
+export const PersonalInboxContinueResult = Schema.Struct({
+  threadId: ThreadId,
+});
+export type PersonalInboxContinueResult = typeof PersonalInboxContinueResult.Type;
+
 export const PersonalSkillHubSearchInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   query: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
   limit: Schema.optionalKey(NonNegativeInt),
 });
@@ -353,6 +421,7 @@ export const PersonalSkillHubSearchResult = Schema.Struct({
 export type PersonalSkillHubSearchResult = typeof PersonalSkillHubSearchResult.Type;
 
 export const PersonalSkillHubScanInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   identifier: TrimmedNonEmptyString,
 });
 export type PersonalSkillHubScanInput = typeof PersonalSkillHubScanInput.Type;
@@ -376,6 +445,7 @@ export const PersonalSkillHubScanResult = Schema.Struct({
 export type PersonalSkillHubScanResult = typeof PersonalSkillHubScanResult.Type;
 
 export const PersonalSkillHubInstallInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   identifier: TrimmedNonEmptyString,
   category: Schema.optionalKey(TrimmedString),
   force: Schema.optionalKey(Schema.Boolean),
@@ -383,6 +453,7 @@ export const PersonalSkillHubInstallInput = Schema.Struct({
 export type PersonalSkillHubInstallInput = typeof PersonalSkillHubInstallInput.Type;
 
 export const PersonalSkillHubUninstallInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
   name: TrimmedNonEmptyString,
 });
 export type PersonalSkillHubUninstallInput = typeof PersonalSkillHubUninstallInput.Type;

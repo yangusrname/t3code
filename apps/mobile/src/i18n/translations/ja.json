@@ -120,6 +120,8 @@
   "78d84dfb70888176": "環境へのリクエストに失敗しました。",
   "f5367df81d216e89": "リクエストに失敗しました。もう一度お試しください。",
   "34cdfb23f52ff218": "先にプロジェクトを選択してください。",
+  "a6e13c4822a7e4ce": "Cancelled.",
+  "cdacb72e44c4fa7d": "Could not start a personal chat.",
   "a2a632e48a4cb54c": "このプロジェクトはまだ読み込まれていません。",
   "8ad88d03b55218b9": "この環境で利用できるモデルがありません。",
   "adfbaeb670de7c00": "下書きはこのセッション中は保持されますが、このデバイスには保存できませんでした。",
@@ -612,7 +614,14 @@
   "474b1f525959ccda": "別のプロジェクトを選ぶか、新しいタスクを作成してください。",
   "988b9a7158aeaf53": "この環境にスレッドはありません",
   "ab2bc227a65b87d3": "別の環境を選ぶか、新しいタスクを作成してください。",
+  "c27310440832f6e1": "No personal chats yet",
+  "253f0e79314e84da": "Start a chat with your personal agent.",
+  "2f76f4ee53143907": "No coding threads yet",
+  "04489e73ef8da01d": "Open a project to start a coding session.",
+  "733568026e3271f6": "No external threads yet",
+  "734c000f0bd6fdf7": "Threads started via MCP, links, or providers appear here.",
   "2451a27fb2dd15e8": "スレッドはまだありません",
+  "b435442da84595c5": "Start a personal chat or open a project to begin.",
   "d9f2653c30769c69": "新しいコーディングセッションを開始するにはタスクを作成してください。",
   "7b10a19cc49c614e": "Personal Agent",
   "8b479a8cc85ec5d8": "スレッドを検索",
@@ -975,6 +984,8 @@
   "d485924edc843cf7": "プロジェクトなしで開始できませんでした",
   "e899c19bd86a5f78": "プロジェクトなしのスレッド用のフォルダーを作成できませんでした。",
   "985e9f1dac7c604e": "プロジェクトを検索",
+  "14e091cf1f3c295a": "Personal (Hermes)",
+  "7db40e1721155f57": "Chat without a coding repository",
   "6a34c0d17c259cc9": "プロジェクトなし",
   "b9a1a613925b45ad": "プロジェクトなしでタスクを開始",
   "784b49560c5d717d": "プロジェクトはまだありません",
@@ -1020,7 +1031,8 @@
   "83a00a8b00f571db": "現在のチェックアウト",
   "715bb3406a22f84d": "各リポジトリはそれぞれのデフォルトブランチから開始します",
   "5f0a36b3db7db055": "ファイルを開く",
-  "265adff271fa10c4": "スレッドを開始するには、設定で環境を接続してください。",
+  "77276b5b0f876c19": "Connect an environment in Settings to start a chat.",
+  "b3fbaeaca257fcca": "How can I help today?",
   "428b15e099f9b590": "Choose a project to start a new thread.",
   "3d7a303d3e2151e2": "開始しています…",
   "10f33cd033e597a3": [["environment"], " にはまだプロジェクトがありません。"],
@@ -3948,6 +3960,36 @@
       }
     ]
   ],
+  "c45dcf56aa7e14a9": "Deliverables",
+  "82a495bb8d75d00b": "Could not load deliverables.",
+  "b383ef6e8e3aef87": "No deliverables found in this thread yet.",
+  "ea5a24a80e1923c5": "Distill to memory",
+  "adb23c6806d4626a": "Could not extract memory candidates.",
+  "7e00e30498695ef8": "No new memory candidates were detected in recent messages.",
+  "d28b2d2e45fcd54f": "Distill thread to memory",
+  "f2e5263a6aea0985": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Save ", ["count"], " entry"],
+        "other": ["Save ", ["count"], " entries"]
+      }
+    ]
+  ],
+  "03e3d024754b6dec": "Failed to save memory entries.",
+  "4bd91fe7a9ced9c6": "Saved to memory",
+  "df03aaea3025d9e5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Saved ", ["count"], " memory entry."],
+        "other": ["Saved ", ["count"], " memory entries."]
+      }
+    ]
+  ],
+  "4810a30ceea7f1c6": "Hub",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -3970,6 +4012,7 @@
   ],
   "46215f972e430c49": "ゲスト",
   "6852a074969dc277": "まだ会話はありません",
+  "dcf97fbe0f36d754": "Send a message to start this conversation.",
   "6b6c65f2ed1d5b86": "リポジトリの確認、コマンドの実行、アクティブなスレッドの続行をエージェントに依頼できます。",
   "f3867dc4375508d8": "サイドチャット",
   "45c215da3febd92d": "サイドチャットを削除",
@@ -8122,6 +8165,7 @@
   ],
   "06a6837ef2355d03": "このデバイスに保存されている環境を確認しています。",
   "476fd625ccf17b09": "接続されている環境はありません",
+  "69eff47d0c8a5098": "Add an environment to load projects and start sessions.",
   "e5739bec88e46560": "プロジェクトを読み込んでコーディングセッションを開始するには、環境を追加してください。",
   "b0a2aea74890dbd9": "環境を利用できません",
   "a1b1ad7638c27b05": "保存されている環境はオフラインです。URL を確認するか環境を起動してから、再試行してください。",
@@ -8130,7 +8174,6 @@
   "552e6bb504844616": "保存されている環境からプロジェクトとスレッドを読み込んでいます。",
   "78ae0b1006dcefe8": "プロジェクトが見つかりません",
   "f5fc4bc69775b43d": "接続されている環境からプロジェクトが報告されませんでした。",
-  "7c2012f984145017": "接続されているプロジェクトのいずれかで新しいコーディングランタイムを開始するには、タスクを作成してください。",
   "693b52d94887fcc3": "音声入力にはマイクへのアクセスが必要です。ブラウザーまたはシステムの設定でアクセスを許可してから、もう一度お試しください。",
   "32797e6594b78e39": "音声の文字起こしがまだ終わっていません。しばらくしてからもう一度お試しください。",
   "e0296e22375fb2af": "この言語では音声の文字起こしを利用できません。",
@@ -13400,6 +13443,10 @@
   "8a4854e7c82b6069": "ゴールの目的と使用量を表示します",
   "48be2e3b88eaa9d1": "選択",
   "eef86042b35e9374": "スレッドを選択",
+  "44ba078ec2c9b81e": "All",
+  "ab7e44787651c722": "Personal",
+  "d99f361526092fbc": "Coding",
+  "58a3e30c9287178b": "External",
   "e881e0167d419c25": [["title"], "（選択済み）"],
   "d94129ffe0e9924e": [["title"], "（未選択）"],
   "4155b76a259950e4": ["対応済みにする (", ["count"], ")"],
