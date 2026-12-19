@@ -93,6 +93,32 @@ function parseJsonArray(text: string): ReadonlyArray<unknown> | null {
   }
 }
 
+function getDelegationBackendOptions(
+  configured: string,
+  backends: ReadonlyArray<unknown>,
+): ReadonlyArray<string> {
+  const seen = new Set<string>();
+  const options: Array<string> = [];
+  const add = (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    options.push(trimmed);
+  };
+  for (const entry of backends) {
+    if (typeof entry === "string") {
+      add(entry);
+    } else if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+      const record = entry as Record<string, unknown>;
+      if (typeof record.name === "string") add(record.name);
+      else if (typeof record.id === "string") add(record.id);
+    }
+  }
+  add(configured);
+  if (options.length === 0) add("default");
+  return options;
+}
+
 export function PersonalProfilesRoutingTab({
   environmentId,
   profileId,
@@ -131,11 +157,13 @@ export function PersonalProfilesRoutingTab({
   const routingSignature = routing ? JSON.stringify(routing) : "";
   const [loadedSignature, setLoadedSignature] = useState<string>("");
   const [loadedFormState, setLoadedFormState] = useState<{
+    readonly backend: string;
     readonly modelMapDefault: string;
     readonly modelMapOptionsText: string;
     readonly routeDefault: string;
     readonly routesJson: string;
   } | null>(null);
+  const [backend, setBackend] = useState<string>("default");
   const [modelMapDefault, setModelMapDefault] = useState<string>("");
   const [modelMapOptionsText, setModelMapOptionsText] = useState<string>("[]");
   const [routeDefault, setRouteDefault] = useState<string>("");
@@ -149,7 +177,8 @@ export function PersonalProfilesRoutingTab({
   );
   const isRoutingDirty =
     loadedFormState !== null &&
-    (modelMapDefault !== loadedFormState.modelMapDefault ||
+    (backend !== loadedFormState.backend ||
+      modelMapDefault !== loadedFormState.modelMapDefault ||
       modelMapOptionsText !== loadedFormState.modelMapOptionsText ||
       routeDefault !== loadedFormState.routeDefault ||
       currentRoutesJson !== loadedFormState.routesJson);
@@ -159,6 +188,7 @@ export function PersonalProfilesRoutingTab({
     routingSignature !== loadedSignature &&
     (loadedFormState === null || !isRoutingDirty)
   ) {
+    const nextBackend = routing.configured.trim() || "default";
     const nextModelMapDefault = routing.modelMap.default ?? "";
     const nextModelMapOptionsText = safeStringifyOptions(routing.modelMap.options);
     const nextRouteDefault = routing.profileRoutes.default ?? "";
@@ -172,16 +202,22 @@ export function PersonalProfilesRoutingTab({
     );
     setLoadedSignature(routingSignature);
     setLoadedFormState({
+      backend: nextBackend,
       modelMapDefault: nextModelMapDefault,
       modelMapOptionsText: nextModelMapOptionsText,
       routeDefault: nextRouteDefault,
       routesJson: nextRoutesJson,
     });
+    setBackend(nextBackend);
     setModelMapDefault(nextModelMapDefault);
     setModelMapOptionsText(nextModelMapOptionsText);
     setRouteDefault(nextRouteDefault);
     setRouteRows(nextRows);
   }
+
+  const backendOptions = routing
+    ? getDelegationBackendOptions(routing.configured, routing.backends)
+    : [];
 
   const routeSelectOptions: Array<string> = [];
   const seenRouteOption = new Set<string>();
@@ -296,6 +332,9 @@ export function PersonalProfilesRoutingTab({
       environmentId,
       input: {
         ...(profileId ? { profileId } : {}),
+        ...(backend.trim() && backend !== loadedFormState?.backend
+          ? { backend: backend.trim() }
+          : {}),
         modelMap: {
           options: [...parsedOptions],
           default: modelMapDefault.trim() || null,
@@ -321,6 +360,7 @@ export function PersonalProfilesRoutingTab({
     }
 
     setLoadedFormState({
+      backend,
       modelMapDefault,
       modelMapOptionsText,
       routeDefault,
@@ -555,6 +595,27 @@ export function PersonalProfilesRoutingTab({
                     {gt`Default backend: ${{ backend: routing.configured || "default" }}`}
                   </p>
                 </div>
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span>{gt`Active backend`}</span>
+                  <Select
+                    value={backend}
+                    disabled={!canOperate || savingRouting}
+                    onValueChange={(value) => {
+                      if (value !== null) setBackend(value);
+                    }}
+                  >
+                    <SelectTrigger size="sm" className="w-40">
+                      <SelectValue>{backend}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup>
+                      {backendOptions.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </label>
               </div>
 
               <label className="flex flex-col gap-1.5">

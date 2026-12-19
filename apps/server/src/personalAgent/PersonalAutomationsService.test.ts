@@ -576,7 +576,7 @@ describe("PersonalAutomationsService", () => {
 
         expect(result.runResult.dispatched).toBe(true);
         const createCall = httpCalls.find(
-          (call) => call.method === "POST" && call.path === "/api/cron/jobs",
+          (call) => call.method === "POST" && call.path === "/api/cron/jobs?profile=default",
         );
         expect(createCall).toBeDefined();
         expect(createCall?.profileId).toBeUndefined();
@@ -589,7 +589,8 @@ describe("PersonalAutomationsService", () => {
         });
 
         const pauseCall = httpCalls.find(
-          (call) => call.method === "POST" && call.path === "/api/cron/jobs/gw-job-1/pause",
+          (call) =>
+            call.method === "POST" && call.path === "/api/cron/jobs/gw-job-1/pause?profile=default",
         );
         expect(pauseCall).toBeDefined();
 

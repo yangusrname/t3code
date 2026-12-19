@@ -20,6 +20,7 @@ export const HermesGatewayControlVerb = Schema.Literals([
   "identify",
   "session-ticket",
   "rescan-profiles",
+  "serve-profile",
 ]);
 export type HermesGatewayControlVerb = typeof HermesGatewayControlVerb.Type;
 

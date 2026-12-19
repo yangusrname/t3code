@@ -522,12 +522,11 @@ describe("PersonalSkillsService", () => {
           (call) => call.method === "PUT" && call.path.startsWith("/api/skills/toggle"),
         );
         expect(toggleCall).toBeDefined();
-        expect(toggleCall?.profileId).toBeUndefined();
-        expect(toggleCall?.path).toBe("/api/skills/toggle?profile=researcher");
+        expect(toggleCall?.profileId).toBe("researcher");
+        expect(toggleCall?.path).toBe("/api/skills/toggle");
         expect(toggleCall?.body).toEqual({
           name: "deep-dive",
           enabled: false,
-          profile: "researcher",
         });
 
         expect(wsCalls).toEqual([

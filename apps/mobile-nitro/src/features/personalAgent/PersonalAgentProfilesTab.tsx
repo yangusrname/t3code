@@ -41,6 +41,32 @@ function parseJsonArray(text: string): ReadonlyArray<unknown> | null {
   }
 }
 
+function getDelegationBackendOptions(
+  configured: string,
+  backends: ReadonlyArray<unknown>,
+): ReadonlyArray<string> {
+  const seen = new Set<string>();
+  const options: Array<string> = [];
+  const add = (value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    options.push(trimmed);
+  };
+  for (const entry of backends) {
+    if (typeof entry === "string") {
+      add(entry);
+    } else if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+      const record = entry as Record<string, unknown>;
+      if (typeof record.name === "string") add(record.name);
+      else if (typeof record.id === "string") add(record.id);
+    }
+  }
+  add(configured);
+  if (options.length === 0) add("default");
+  return options;
+}
+
 export function PersonalAgentProfilesTab(props: {
   readonly environmentId: EnvironmentId;
   readonly profileId?: string | undefined;
@@ -75,12 +101,14 @@ export function PersonalAgentProfilesTab(props: {
   const routingSignature = routingData ? JSON.stringify(routingData) : "";
   const [loadedSignature, setLoadedSignature] = useState("");
   const [loadedFormState, setLoadedFormState] = useState<{
+    readonly backend: string;
     readonly modelMapDefault: string;
     readonly modelMapOptionsText: string;
     readonly routeDefault: string;
     readonly routesJson: string;
   } | null>(null);
   const [routingRevision, setRoutingRevision] = useState(0);
+  const [backend, setBackend] = useState("default");
   const [modelMapDefault, setModelMapDefault] = useState("");
   const [modelMapOptionsText, setModelMapOptionsText] = useState("[]");
   const [routeDefault, setRouteDefault] = useState("");
@@ -96,7 +124,8 @@ export function PersonalAgentProfilesTab(props: {
   );
   const isRoutingDirty =
     loadedFormState !== null &&
-    (modelMapDefault !== loadedFormState.modelMapDefault ||
+    (backend !== loadedFormState.backend ||
+      modelMapDefault !== loadedFormState.modelMapDefault ||
       modelMapOptionsText !== loadedFormState.modelMapOptionsText ||
       routeDefault !== loadedFormState.routeDefault ||
       currentRoutesJson !== loadedFormState.routesJson);
@@ -106,6 +135,7 @@ export function PersonalAgentProfilesTab(props: {
     routingSignature !== loadedSignature &&
     (loadedFormState === null || !isRoutingDirty)
   ) {
+    const nextBackend = routingData.configured.trim() || "default";
     const nextModelMapDefault = routingData.modelMap.default ?? "";
     const nextModelMapOptionsText = JSON.stringify(routingData.modelMap.options, null, 2);
     const nextRouteDefault = routingData.profileRoutes.default ?? "";
@@ -119,17 +149,23 @@ export function PersonalAgentProfilesTab(props: {
     );
     setLoadedSignature(routingSignature);
     setLoadedFormState({
+      backend: nextBackend,
       modelMapDefault: nextModelMapDefault,
       modelMapOptionsText: nextModelMapOptionsText,
       routeDefault: nextRouteDefault,
       routesJson: nextRoutesJson,
     });
+    setBackend(nextBackend);
     setModelMapDefault(nextModelMapDefault);
     setModelMapOptionsText(nextModelMapOptionsText);
     setRouteDefault(nextRouteDefault);
     setRouteRows(nextRows);
     setRoutingRevision((rev) => rev + 1);
   }
+
+  const backendOptions = routingData
+    ? getDelegationBackendOptions(routingData.configured, routingData.backends)
+    : [];
 
   const profiles: ReadonlyArray<HermesProfileSummary> = profilesData?.profiles ?? [];
   const activeProfileName = props.profileId ?? profiles.find((p) => p.isDefault)?.name ?? null;
@@ -219,6 +255,9 @@ export function PersonalAgentProfilesTab(props: {
         environmentId: props.environmentId,
         input: {
           ...(props.profileId ? { profileId: props.profileId } : {}),
+          ...(backend.trim() && backend !== loadedFormState?.backend
+            ? { backend: backend.trim() }
+            : {}),
           modelMap: {
             options: [...options],
             default: modelMapDefault.trim() || null,
@@ -239,6 +278,7 @@ export function PersonalAgentProfilesTab(props: {
       }
       impactHaptic();
       setLoadedFormState({
+        backend,
         modelMapDefault,
         modelMapOptionsText,
         routeDefault,
@@ -479,6 +519,43 @@ export function PersonalAgentProfilesTab(props: {
                   </Text>
                 </View>
               ) : null}
+
+              <View layout={{ gap: 6 }}>
+                <Text fontSize={13} fontWeight="semibold" color={theme.foreground}>
+                  {m(msg("Active backend"))}
+                </Text>
+                <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {backendOptions.map((option) => {
+                    const selected = backend === option;
+                    return (
+                      <Pressable
+                        key={option}
+                        disabled={!props.canOperate || savingRouting}
+                        onPress={() => setBackend(option)}
+                        layout={{
+                          height: 30,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          paddingLeft: 12,
+                          paddingRight: 12,
+                        }}
+                        style={{
+                          background: selected ? theme.primary : theme.subtle,
+                          cornerRadius: 15,
+                        }}
+                      >
+                        <Text
+                          fontSize={12}
+                          fontWeight={selected ? "semibold" : "medium"}
+                          color={selected ? theme.primaryForeground : theme.foreground}
+                        >
+                          {option}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
 
               <View layout={{ gap: 6 }}>
                 <Text fontSize={13} fontWeight="semibold" color={theme.foreground}>

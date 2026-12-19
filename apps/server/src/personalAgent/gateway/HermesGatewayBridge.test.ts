@@ -23,8 +23,9 @@ import * as HermesControlSocket from "./HermesControlSocket.ts";
 import * as HermesGatewayBridge from "./HermesGatewayBridge.ts";
 
 interface RecordedControlRequest {
+  readonly protocol?: number;
   readonly verb: string;
-  readonly [key: string]: unknown;
+  readonly params?: Record<string, unknown>;
 }
 
 interface MockGatewayHarness {
@@ -269,20 +270,49 @@ const startMockGateway = (options?: {
 
                 if (options?.oversidedControlBytes !== undefined) {
                   conn.write(
-                    `${JSON.stringify({ ok: true, blob: "a".repeat(options.oversidedControlBytes) })}\n`,
+                    `${JSON.stringify({ ok: true, protocol: 1, result: { blob: "a".repeat(options.oversidedControlBytes) } })}\n`,
                   );
                   conn.end();
                   return;
                 }
 
+                if (request.protocol !== 1) {
+                  conn.write(
+                    `${JSON.stringify({
+                      ok: false,
+                      protocol: 1,
+                      error: "PermissionError: invalid bootstrap envelope",
+                    })}\n`,
+                  );
+                  conn.end();
+                  return;
+                }
+
+                const params = request.params ?? {};
+
                 if (request.verb === "identify") {
                   conn.write(
                     `${JSON.stringify({
                       ok: true,
-                      instance_id: instanceId,
-                      api_origin: options?.overrideApiOrigin ?? apiOrigin,
-                      state: "running",
-                      served_profiles: options?.servedProfiles ?? ["primary", "secondary"],
+                      protocol: 1,
+                      result: {
+                        instance_id: instanceId,
+                        api_origin: options?.overrideApiOrigin ?? apiOrigin,
+                        state: "running",
+                        served_profiles: options?.servedProfiles ?? ["primary", "secondary"],
+                      },
+                    })}\n`,
+                  );
+                  conn.end();
+                  return;
+                }
+
+                if (request.verb === "rescan-profiles" || request.verb === "serve-profile") {
+                  conn.write(
+                    `${JSON.stringify({
+                      ok: true,
+                      protocol: 1,
+                      result: { ok: true },
                     })}\n`,
                   );
                   conn.end();
@@ -290,11 +320,12 @@ const startMockGateway = (options?: {
                 }
 
                 if (request.verb === "session-ticket") {
-                  if (rejectViaRemaining > 0 && "via" in request) {
+                  if (rejectViaRemaining > 0 && "via" in params) {
                     rejectViaRemaining -= 1;
                     conn.write(
                       `${JSON.stringify({
                         ok: false,
+                        protocol: 1,
                         error:
                           options?.viaErrorMessage ??
                           "PermissionError: invalid bootstrap parameters",
@@ -303,10 +334,11 @@ const startMockGateway = (options?: {
                     conn.end();
                     return;
                   }
-                  if (options?.rejectStaleTicketInstance && request.instance_id !== instanceId) {
+                  if (options?.rejectStaleTicketInstance && params.instance_id !== instanceId) {
                     conn.write(
                       `${JSON.stringify({
                         ok: false,
+                        protocol: 1,
                         error: `instance mismatch: expected ${instanceId}`,
                       })}\n`,
                     );
@@ -317,7 +349,10 @@ const startMockGateway = (options?: {
                   conn.write(
                     `${JSON.stringify({
                       ok: true,
-                      ticket: `tkt-${ticketCounter}`,
+                      protocol: 1,
+                      result: {
+                        ticket: `tkt-${ticketCounter}`,
+                      },
                     })}\n`,
                   );
                   conn.end();
@@ -325,7 +360,7 @@ const startMockGateway = (options?: {
                 }
 
                 conn.write(
-                  `${JSON.stringify({ ok: false, error: `unknown verb: ${request.verb}` })}\n`,
+                  `${JSON.stringify({ ok: false, protocol: 1, error: `unknown verb: ${request.verb}` })}\n`,
                 );
                 conn.end();
               });
@@ -550,21 +585,27 @@ describe("HermesGatewayBridge", () => {
         const ticketRequests = mock.controlRequests.filter((req) => req.verb === "session-ticket");
         expect(ticketRequests).toHaveLength(2);
         expect(ticketRequests[0]).toMatchObject({
+          protocol: 1,
           verb: "session-ticket",
-          profile_id: "primary",
-          instance_id: mock.instanceId,
-          purpose: "interactive",
-          scope: "host",
-          via: "dashboard-login",
+          params: {
+            profile_id: "primary",
+            instance_id: mock.instanceId,
+            purpose: "interactive",
+            scope: "host",
+            via: "dashboard-login",
+          },
         });
         expect(ticketRequests[1]).toMatchObject({
+          protocol: 1,
           verb: "session-ticket",
-          profile_id: "primary",
-          instance_id: mock.instanceId,
-          purpose: "interactive",
-          scope: "host",
+          params: {
+            profile_id: "primary",
+            instance_id: mock.instanceId,
+            purpose: "interactive",
+            scope: "host",
+          },
         });
-        expect("via" in ticketRequests[1]!).toBe(false);
+        expect("via" in (ticketRequests[1]!.params ?? {})).toBe(false);
 
         expect(mock.wsUpgrades).toHaveLength(1);
         expect(mock.wsUpgrades[0]?.hasOrigin).toBe(false);
@@ -661,19 +702,25 @@ describe("HermesGatewayBridge", () => {
       );
 
       const httpTicketRequests = mock.controlRequests.filter(
-        (req) => req.verb === "session-ticket" && req.purpose !== "interactive",
+        (req) => req.verb === "session-ticket" && req.params?.purpose !== "interactive",
       );
       expect(httpTicketRequests).toContainEqual({
+        protocol: 1,
         verb: "session-ticket",
-        profile_id: "primary",
-        instance_id: mock.instanceId,
-        purpose: "native-http",
+        params: {
+          profile_id: "primary",
+          instance_id: mock.instanceId,
+          purpose: "native-http",
+        },
       });
       expect(httpTicketRequests).toContainEqual({
+        protocol: 1,
         verb: "session-ticket",
-        profile_id: "secondary",
-        instance_id: mock.instanceId,
-        purpose: "native-profile-registry",
+        params: {
+          profile_id: "secondary",
+          instance_id: mock.instanceId,
+          purpose: "native-profile-registry",
+        },
       });
     }),
   );
@@ -731,7 +778,7 @@ describe("HermesGatewayBridge", () => {
 
       expect(response.ok).toBe(true);
       const ticketRequests = mock.controlRequests.filter((r) => r.verb === "session-ticket");
-      expect(ticketRequests[0]?.profile_id).toBe("main-obj");
+      expect(ticketRequests[0]?.params?.profile_id).toBe("main-obj");
     }),
   );
 
@@ -813,7 +860,7 @@ describe("HermesGatewayBridge", () => {
         expect(identifyCount).toBeGreaterThanOrEqual(2);
         const ticketInstanceIds = restarted.controlRequests
           .filter((r) => r.verb === "session-ticket")
-          .map((r) => r.instance_id);
+          .map((r) => r.params?.instance_id);
         expect(ticketInstanceIds).toContain("gw-test-instance-2");
 
         const unauthorized = yield* startMockGateway();
@@ -833,6 +880,47 @@ describe("HermesGatewayBridge", () => {
           expect(second.ok).toBe(true);
         }).pipe(Effect.provide(makeBridgeLayer(unauthorized.hermesHome)));
         expect(unauthorized.httpRequests).toHaveLength(3);
+      }),
+  );
+
+  it.effect(
+    "matches path-based served_profiles for secondary profile tickets and invokes serve-profile when missing",
+    () =>
+      Effect.gen(function* () {
+        const mock = yield* startMockGateway({
+          servedProfiles: [
+            { profile_id: "/tmp/hermes", home: "/tmp/hermes" },
+            {
+              profile_id: "/tmp/hermes/profiles/researcher",
+              home: "/tmp/hermes/profiles/researcher",
+            },
+          ],
+        });
+
+        yield* Effect.gen(function* () {
+          const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+          yield* bridge.httpJson({
+            method: "GET",
+            path: "/api/delegation/routing",
+            profileId: "researcher",
+          });
+          yield* bridge.httpJson({
+            method: "GET",
+            path: "/api/delegation/routing",
+            profileId: "coder",
+          });
+        }).pipe(Effect.provide(makeBridgeLayer(mock.hermesHome)));
+
+        const ticketProfiles = mock.controlRequests
+          .filter((req) => req.verb === "session-ticket" && req.params?.purpose === "native-http")
+          .map((req) => req.params?.profile_id);
+        expect(ticketProfiles).toContain("/tmp/hermes/profiles/researcher");
+        expect(ticketProfiles).toContain(NodePath.join(mock.hermesHome, "profiles", "coder"));
+        expect(
+          mock.controlRequests.some(
+            (req) => req.verb === "serve-profile" && req.params?.name === "coder",
+          ),
+        ).toBe(true);
       }),
   );
 

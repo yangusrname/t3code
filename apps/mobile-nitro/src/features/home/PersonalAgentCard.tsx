@@ -5,7 +5,7 @@ import type { PersonalAgentSettings } from "@t3tools/contracts";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg } from "gt-i18n";
 import { useState } from "react";
-import { Image, ScrollView, Text, View } from "nitro-ui-renderer";
+import { Image, ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -295,12 +295,13 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
           <>
             <View layout={{ height: 1 }} style={{ background: theme.borderSubtle }} />
             <ScrollView
-              layout={{ maxHeight: 200 }}
+              isNestedScrollingEnabled
+              layout={{ flex: undefined, maxHeight: 200 }}
               style={{
                 background: themeColorWithAlpha(theme.screen, 0.25),
               }}
             >
-              <View layout={{ padding: 6, gap: 2 }}>
+              <ScrollViewContent layout={{ flexDirection: "column", padding: 6, gap: 2 }}>
                 {historyThreads.map((session) => {
                   const sessionKey = `${session.environmentId}:${session.id}`;
                   const selected = selectedThreadKey === sessionKey;
@@ -372,7 +373,7 @@ export function PersonalAgentCard(props: PersonalAgentCardProps) {
                     </View>
                   );
                 })}
-              </View>
+              </ScrollViewContent>
             </ScrollView>
           </>
         ) : null}

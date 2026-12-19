@@ -24,14 +24,7 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
-import {
-  ScrollView,
-  ScrollViewContent,
-  Text,
-  TextInput,
-  type TextInputRef,
-  View,
-} from "nitro-ui-renderer";
+import { Text, TextInput, type TextInputRef, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
@@ -837,9 +830,13 @@ function QuickPromptsSection(props: {
 function OverviewTab({
   environmentId,
   canOperate,
+  onOpenUsage,
+  onOpenSettings,
 }: {
   readonly environmentId: EnvironmentId;
   readonly canOperate: boolean;
+  readonly onOpenUsage?: (() => void) | undefined;
+  readonly onOpenSettings?: (() => void) | undefined;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -869,11 +866,35 @@ function OverviewTab({
       subtitle,
     });
   };
+  const shortcutsSection =
+    onOpenUsage !== undefined || onOpenSettings !== undefined ? (
+      <GroupedSection key="shortcuts">
+        {onOpenUsage !== undefined ? (
+          <GroupedRow
+            icon="chart.bar.xaxis"
+            title={m(msg({ context: "navigation tab, provider usage limits" })`Usage`)}
+            chevron
+            onPress={onOpenUsage}
+          />
+        ) : null}
+        {onOpenUsage !== undefined && onOpenSettings !== undefined ? <Hairline /> : null}
+        {onOpenSettings !== undefined ? (
+          <GroupedRow
+            icon="gearshape"
+            title={m(msg("Settings"))}
+            chevron
+            onPress={onOpenSettings}
+          />
+        ) : null}
+      </GroupedSection>
+    ) : null;
 
   if (overviewResult._tag === "Failure" && overview === null) {
     return (
       <SettingsPage>
+        {shortcutsSection}
         <HubErrorCard
+          key="overview-error"
           title={m(msg("Could not load overview"))}
           detail={formatQueryError(overviewResult.cause, m)}
           onRetry={refreshAll}
@@ -885,7 +906,8 @@ function OverviewTab({
   if (overview === null) {
     return (
       <SettingsPage>
-        <HubLoadingCard label={m(msg("Loading overview…"))} />
+        {shortcutsSection}
+        <HubLoadingCard key="overview-loading" label={m(msg("Loading overview…"))} />
       </SettingsPage>
     );
   }
@@ -904,6 +926,7 @@ function OverviewTab({
         onRefresh: refreshAll,
       }}
     >
+      {shortcutsSection}
       <GroupedSection key="status" title={m(msg("Status"))}>
         <GroupedRow
           icon="sparkles"
@@ -1717,6 +1740,8 @@ function FilesTab({ environmentId }: { readonly environmentId: EnvironmentId }) 
 export function PersonalAgentHubContent(props: {
   readonly environmentId: EnvironmentId;
   readonly initialTab?: HubTab;
+  readonly onOpenUsage?: (() => void) | undefined;
+  readonly onOpenSettings?: (() => void) | undefined;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -1752,121 +1777,116 @@ export function PersonalAgentHubContent(props: {
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       {profiles.length > 0 ? (
-        <ScrollView
-          showsHorizontalScrollIndicator={false}
-          contentInsetAdjustmentBehavior="never"
-          layout={{ flex: undefined, flexDirection: "row", height: 40 }}
-        >
-          <ScrollViewContent
-            layout={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingLeft: 16,
-              paddingRight: 16,
-              paddingTop: 6,
-              paddingBottom: 2,
-            }}
-          >
-            <Text fontSize={12} fontWeight="semibold" color={theme.muted}>
-              {m(msg("Profile:"))}
-            </Text>
-            {profiles.map((profile) => {
-              const selected =
-                (activeProfileId === undefined && profile.isDefault) ||
-                activeProfileId === profile.name ||
-                (activeProfileId === undefined &&
-                  defaultProfileName === null &&
-                  profiles[0]?.name === profile.name);
-              return (
-                <Pressable
-                  key={profile.name}
-                  onPress={() => setActiveProfileId(profile.isDefault ? undefined : profile.name)}
-                  layout={{
-                    height: 28,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    paddingLeft: 10,
-                    paddingRight: 10,
-                  }}
-                  style={{
-                    background: selected
-                      ? themeColorWithAlpha(theme.primary, 0.16)
-                      : theme.groupedCard,
-                    cornerRadius: 999,
-                  }}
-                >
-                  <Text
-                    fontSize={12}
-                    fontWeight={selected ? "semibold" : "medium"}
-                    color={selected ? theme.primaryText : theme.foreground}
-                    numberOfLines={1}
-                  >
-                    @{profile.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollViewContent>
-        </ScrollView>
-      ) : null}
-      <ScrollView
-        showsHorizontalScrollIndicator={false}
-        contentInsetAdjustmentBehavior="never"
-        layout={{ flex: undefined, flexDirection: "row", height: 48 }}
-      >
-        <ScrollViewContent
+        <View
           layout={{
             flexDirection: "row",
+            flexWrap: "wrap",
             alignItems: "center",
-            gap: 8,
+            gap: 6,
             paddingLeft: 16,
             paddingRight: 16,
-            paddingTop: 8,
-            paddingBottom: 6,
+            paddingTop: 6,
+            paddingBottom: 2,
           }}
         >
-          {tabs.map((tab) => {
-            const active = activeTab === tab.value;
+          <Text fontSize={12} fontWeight="semibold" color={theme.muted}>
+            {m(msg("Profile:"))}
+          </Text>
+          {profiles.map((profile) => {
+            const selected =
+              (activeProfileId === undefined && profile.isDefault) ||
+              activeProfileId === profile.name ||
+              (activeProfileId === undefined &&
+                defaultProfileName === null &&
+                profiles[0]?.name === profile.name);
             return (
               <Pressable
-                key={tab.value}
-                onPress={() => setActiveTab(tab.value)}
+                key={profile.name}
+                onPress={() => setActiveProfileId(profile.isDefault ? undefined : profile.name)}
                 layout={{
-                  height: 34,
+                  height: 28,
                   flexDirection: "row",
                   alignItems: "center",
-                  gap: 6,
-                  paddingLeft: 14,
-                  paddingRight: 14,
+                  paddingLeft: 10,
+                  paddingRight: 10,
                 }}
                 style={{
-                  background: active ? theme.primary : theme.groupedCard,
-                  cornerRadius: 17,
+                  background: selected
+                    ? themeColorWithAlpha(theme.primary, 0.16)
+                    : theme.groupedCard,
+                  cornerRadius: 999,
                 }}
               >
-                <Icon
-                  name={tab.icon}
-                  size={14}
-                  color={active ? theme.primaryForeground : theme.muted}
-                />
                 <Text
-                  fontSize={13}
-                  fontWeight={active ? "semibold" : "medium"}
-                  color={active ? theme.primaryForeground : theme.foreground}
+                  fontSize={12}
+                  fontWeight={selected ? "semibold" : "medium"}
+                  color={selected ? theme.primaryText : theme.foreground}
                   numberOfLines={1}
-                  iosRenderer="label"
                 >
-                  {tab.label}
+                  @{profile.name}
                 </Text>
               </Pressable>
             );
           })}
-        </ScrollViewContent>
-      </ScrollView>
+        </View>
+      ) : null}
+      <View
+        layout={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
+          paddingLeft: 16,
+          paddingRight: 16,
+          paddingTop: 8,
+          paddingBottom: 6,
+        }}
+      >
+        {tabs.map((tab) => {
+          const active = activeTab === tab.value;
+          return (
+            <Pressable
+              key={tab.value}
+              onPress={() => setActiveTab(tab.value)}
+              layout={{
+                height: 32,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingLeft: 11,
+                paddingRight: 11,
+              }}
+              style={{
+                background: active ? theme.primary : theme.groupedCard,
+                cornerRadius: 16,
+              }}
+            >
+              <Icon
+                name={tab.icon}
+                size={13}
+                color={active ? theme.primaryForeground : theme.muted}
+              />
+              <Text
+                fontSize={12}
+                fontWeight={active ? "semibold" : "medium"}
+                color={active ? theme.primaryForeground : theme.foreground}
+                numberOfLines={1}
+                iosRenderer="label"
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       <View layout={{ flex: 1 }}>
         {activeTab === "overview" ? (
-          <OverviewTab environmentId={environmentId} canOperate={canOperate} />
+          <OverviewTab
+            environmentId={environmentId}
+            canOperate={canOperate}
+            onOpenUsage={props.onOpenUsage}
+            onOpenSettings={props.onOpenSettings}
+          />
         ) : activeTab === "profiles" ? (
           <PersonalAgentProfilesTab
             key={profileTabKey}

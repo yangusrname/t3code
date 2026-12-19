@@ -47,6 +47,9 @@ export function HubTabScreen() {
         }
       : undefined;
 
+  const openUsage = () => navigation.push("Usage", undefined);
+  const openSettings = () => navigation.push("Settings", undefined);
+
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
@@ -57,30 +60,34 @@ export function HubTabScreen() {
             : {}),
           ...(titleMenu === undefined ? {} : { menu: titleMenu }),
         }}
+        actions={{
+          items: [
+            {
+              id: "usage",
+              title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`),
+              systemImage: "chart.bar.xaxis",
+            },
+            {
+              id: "settings",
+              title: m(msg("Settings")),
+              systemImage: "gearshape",
+            },
+          ],
+          onSelect: (id) => {
+            if (id === "usage") openUsage();
+            else if (id === "settings") openSettings();
+          },
+        }}
         railCompose
       />
 
-      <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 8, paddingBottom: 8 }}>
-        <GroupedSection>
-          <GroupedRow
-            icon="chart.bar.xaxis"
-            title={m(msg({ context: "navigation tab, provider usage limits" })`Usage`)}
-            chevron
-            onPress={() => navigation.push("Usage", undefined)}
-          />
-          <Hairline />
-          <GroupedRow
-            icon="gearshape"
-            title={m(msg("Settings"))}
-            chevron
-            onPress={() => navigation.push("Settings", undefined)}
-          />
-        </GroupedSection>
-      </View>
-
       {selectedEnvId !== null ? (
         <View layout={{ flex: 1 }}>
-          <PersonalAgentHubContent environmentId={selectedEnvId} />
+          <PersonalAgentHubContent
+            environmentId={selectedEnvId}
+            onOpenUsage={openUsage}
+            onOpenSettings={openSettings}
+          />
         </View>
       ) : (
         <ScrollPage
@@ -90,6 +97,21 @@ export function HubTabScreen() {
           paddingHorizontal={16}
           background={theme.screen}
         >
+          <GroupedSection>
+            <GroupedRow
+              icon="chart.bar.xaxis"
+              title={m(msg({ context: "navigation tab, provider usage limits" })`Usage`)}
+              chevron
+              onPress={openUsage}
+            />
+            <Hairline />
+            <GroupedRow
+              icon="gearshape"
+              title={m(msg("Settings"))}
+              chevron
+              onPress={openSettings}
+            />
+          </GroupedSection>
           <GroupedSection title={m(msg("Personal Agent"))}>
             <View layout={{ padding: 16 }}>
               <Text fontSize={14} color={theme.secondary}>

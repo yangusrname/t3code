@@ -300,14 +300,16 @@ function normalizeInboxItem(raw: unknown): PersonalInboxItem | null {
   };
 }
 
-function resolveProfileQuery(
-  normalizedProfileId: string | undefined,
-  options?: { readonly includeDefault?: boolean },
-): string {
-  if (normalizedProfileId !== undefined) {
-    return `?profile=${encodeURIComponent(normalizedProfileId)}`;
-  }
-  return options?.includeDefault ? "?profile=default" : "";
+function cronProfileQuery(normalizedProfileId: string | undefined): string {
+  return `?profile=${encodeURIComponent(normalizedProfileId ?? "default")}`;
+}
+
+function secondaryProfileOption(normalizedProfileId: string | undefined): {
+  readonly profileId?: string;
+} {
+  return normalizedProfileId !== undefined && normalizedProfileId !== "default"
+    ? { profileId: normalizedProfileId }
+    : {};
 }
 
 function selectInstanceIdForProfile(
@@ -483,11 +485,12 @@ const make = Effect.gen(function* () {
 
     const loadHermesJobs = Effect.gen(function* () {
       if (gatewayStatus === "connected") {
-        // Keep profileId off httpJson options so session-ticket mints with the primary profile.
+        // Hermes native_http.py requires an explicit ?profile=<name> on /api/cron/jobs* matching the ticket scope.
         const remote = yield* bridge
           .httpJson<unknown>({
             method: "GET",
-            path: `/api/cron/jobs${resolveProfileQuery(resolvedProfile.normalizedProfileId, { includeDefault: true })}`,
+            path: `/api/cron/jobs${cronProfileQuery(resolvedProfile.normalizedProfileId)}`,
+            ...secondaryProfileOption(resolvedProfile.normalizedProfileId),
           })
           .pipe(
             Effect.map(extractCronJobRows),
@@ -533,12 +536,14 @@ const make = Effect.gen(function* () {
     const resolvedProfile = yield* resolveHermesProfile(input.profileId);
     const gatewayStatus = yield* bridge.getStatus();
     if (gatewayStatus === "connected") {
-      const query = resolveProfileQuery(resolvedProfile.normalizedProfileId);
+      const query = cronProfileQuery(resolvedProfile.normalizedProfileId);
+      const profileOpt = secondaryProfileOption(resolvedProfile.normalizedProfileId);
       const handled = yield* (
         input.id !== undefined
           ? bridge.httpJson({
               method: "PUT",
               path: `/api/cron/jobs/${encodeURIComponent(input.id)}${query}`,
+              ...profileOpt,
               body: {
                 updates: {
                   name: input.name,
@@ -551,6 +556,7 @@ const make = Effect.gen(function* () {
           : bridge.httpJson({
               method: "POST",
               path: `/api/cron/jobs${query}`,
+              ...profileOpt,
               body: {
                 name: input.name,
                 schedule: input.schedule,
@@ -639,7 +645,8 @@ const make = Effect.gen(function* () {
       const handled = yield* bridge
         .httpJson({
           method: "POST",
-          path: `/api/cron/jobs/${encodeURIComponent(input.id)}/${action}${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
+          path: `/api/cron/jobs/${encodeURIComponent(input.id)}/${action}${cronProfileQuery(resolvedProfile.normalizedProfileId)}`,
+          ...secondaryProfileOption(resolvedProfile.normalizedProfileId),
         })
         .pipe(
           Effect.as(true),
@@ -695,7 +702,8 @@ const make = Effect.gen(function* () {
       const handled = yield* bridge
         .httpJson({
           method: "DELETE",
-          path: `/api/cron/jobs/${encodeURIComponent(input.id)}${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
+          path: `/api/cron/jobs/${encodeURIComponent(input.id)}${cronProfileQuery(resolvedProfile.normalizedProfileId)}`,
+          ...secondaryProfileOption(resolvedProfile.normalizedProfileId),
         })
         .pipe(
           Effect.as(true),
@@ -766,7 +774,8 @@ const make = Effect.gen(function* () {
         const triggered = yield* bridge
           .httpJson({
             method: "POST",
-            path: `/api/cron/jobs/${encodeURIComponent(input.id)}/trigger${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
+            path: `/api/cron/jobs/${encodeURIComponent(input.id)}/trigger${cronProfileQuery(resolvedProfile.normalizedProfileId)}`,
+            ...secondaryProfileOption(resolvedProfile.normalizedProfileId),
           })
           .pipe(
             Effect.asSome,

@@ -305,7 +305,7 @@ describe("HermesProfilesAndRoomsService", () => {
         });
         expect(httpCalls[1]).toEqual({
           method: "PUT",
-          path: "/api/delegation/backends/model_map?profile=default",
+          path: "/api/delegation/backends/model_map",
           purpose: "native-http",
           body: {
             options: [
@@ -317,28 +317,26 @@ describe("HermesProfilesAndRoomsService", () => {
               },
             ],
             default: "fast",
-            profile: "default",
           },
         });
         expect(httpCalls[2]).toEqual({
           method: "PUT",
-          path: "/api/delegation/backends/profile_routes?profile=default",
+          path: "/api/delegation/backends/profile_routes",
           purpose: "native-http",
           body: {
             profiles: [{ name: "researcher", description: "Deep web research" }],
             default: "researcher",
-            profile: "default",
           },
         });
         expect(httpCalls[3]).toEqual({
           method: "PUT",
-          path: "/api/delegation/backend?profile=default",
+          path: "/api/delegation/backend",
           purpose: "native-http",
-          body: { backend: "profile_routes", profile: "default" },
+          body: { backend: "profile_routes" },
         });
         expect(httpCalls[4]).toEqual({
           method: "GET",
-          path: "/api/delegation/routing?profile=default",
+          path: "/api/delegation/routing",
           purpose: "native-http",
         });
       }),

@@ -435,8 +435,12 @@ const make = Effect.gen(function* () {
 
   const resolveHermesSkillsDir = (hermesHome: string): string => pathApi.join(hermesHome, "skills");
 
-  const profileQuerySuffix = (normalizedProfileId: string | undefined): string =>
-    normalizedProfileId !== undefined ? `?profile=${encodeURIComponent(normalizedProfileId)}` : "";
+  const secondaryProfileOption = (
+    normalizedProfileId: string | undefined,
+  ): { readonly profileId?: string } =>
+    normalizedProfileId !== undefined && normalizedProfileId !== "default"
+      ? { profileId: normalizedProfileId }
+      : {};
 
   const reloadGatewaySessionsForProfile = Effect.fn(
     "PersonalSkillsService.reloadGatewaySessionsForProfile",
@@ -701,11 +705,12 @@ const make = Effect.gen(function* () {
     let skills = scanned.flat();
     const gatewayStatus = yield* bridge.getStatus();
     if (gatewayStatus === "connected") {
-      // Keep profileId off httpJson options so session-ticket mints with the primary profile.
+      // native-http tickets bind _profile_scope directly; query/body profile selectors trigger HTTP 403.
       const remoteOpt = yield* bridge
         .httpJson<unknown>({
           method: "GET",
-          path: `/api/skills${profileQuerySuffix(resolvedProfile.normalizedProfileId)}`,
+          path: "/api/skills",
+          ...secondaryProfileOption(resolvedProfile.normalizedProfileId),
         })
         .pipe(Effect.option);
       if (Option.isSome(remoteOpt) && Array.isArray(remoteOpt.value)) {
@@ -797,15 +802,15 @@ const make = Effect.gen(function* () {
     const gatewayStatus = yield* bridge.getStatus();
     let syncedViaGateway = false;
     if (gatewayStatus === "connected") {
-      // Keep profileId off httpJson options so session-ticket mints with the primary profile.
+      // native-http tickets bind _profile_scope directly; query/body profile selectors trigger HTTP 403.
       syncedViaGateway = yield* bridge
         .httpJson({
           method: "PUT",
-          path: `/api/skills/toggle${profileQuerySuffix(normalizedProfileId)}`,
+          path: "/api/skills/toggle",
+          ...secondaryProfileOption(normalizedProfileId),
           body: {
             name: skillName,
             enabled: input.enabled,
-            ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
           },
         })
         .pipe(

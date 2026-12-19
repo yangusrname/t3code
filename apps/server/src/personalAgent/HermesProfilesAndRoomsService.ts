@@ -226,12 +226,6 @@ function normalizeDelegationRouting(raw: unknown): HermesDelegationRouting {
   };
 }
 
-function withProfileQuery(path: string, profileId?: string): string {
-  if (!profileId || profileId.trim().length === 0) return path;
-  const separator = path.includes("?") ? "&" : "?";
-  return `${path}${separator}profile=${encodeURIComponent(profileId.trim())}`;
-}
-
 const MAX_SEEN_BROADCAST_IDS = 256;
 
 interface RoomAlertState {
@@ -541,6 +535,9 @@ const make = Effect.gen(function* () {
       purpose: "native-profile-create",
       body,
     });
+    if (bridge.rescanProfiles) {
+      yield* bridge.rescanProfiles().pipe(Effect.ignore);
+    }
     const record = asRecord(raw) ?? {};
     const warnings = Array.isArray(record.warnings)
       ? record.warnings.filter((entry): entry is string => typeof entry === "string")
@@ -566,11 +563,15 @@ const make = Effect.gen(function* () {
   const getDelegationRouting: HermesProfilesAndRoomsService["Service"]["getDelegationRouting"] =
     Effect.fn("HermesProfilesAndRoomsService.getDelegationRouting")(function* (profileId) {
       const normalizedProfileId = profileId?.trim() || undefined;
+      const ticketProfileId =
+        normalizedProfileId && normalizedProfileId !== "default" ? normalizedProfileId : undefined;
+      // native-http tickets bind _profile_scope directly; query/body profile selectors trigger HTTP 403.
       const raw = yield* bridge
         .httpJson({
           method: "GET",
-          path: withProfileQuery("/api/delegation/routing", normalizedProfileId),
+          path: "/api/delegation/routing",
           purpose: "native-http",
+          ...(ticketProfileId !== undefined ? { profileId: ticketProfileId } : {}),
         })
         .pipe(Effect.mapError((error) => annotateGatewayError("get delegation routing", error)));
       return normalizeDelegationRouting(raw);
@@ -578,19 +579,21 @@ const make = Effect.gen(function* () {
 
   const updateDelegationRouting: HermesProfilesAndRoomsService["Service"]["updateDelegationRouting"] =
     Effect.fn("HermesProfilesAndRoomsService.updateDelegationRouting")(function* (input) {
-      const profileId = input.profileId?.trim() || undefined;
-      const profileField = profileId ? { profile: profileId } : {};
+      const normalizedProfileId = input.profileId?.trim() || undefined;
+      const ticketProfileId =
+        normalizedProfileId && normalizedProfileId !== "default" ? normalizedProfileId : undefined;
+      const profileOpt = ticketProfileId !== undefined ? { profileId: ticketProfileId } : {};
 
       if (input.modelMap !== undefined) {
         yield* bridge
           .httpJson({
             method: "PUT",
-            path: withProfileQuery("/api/delegation/backends/model_map", profileId),
+            path: "/api/delegation/backends/model_map",
             purpose: "native-http",
+            ...profileOpt,
             body: {
               options: input.modelMap.options,
               ...(input.modelMap.default !== undefined ? { default: input.modelMap.default } : {}),
-              ...profileField,
             },
           })
           .pipe(
@@ -602,14 +605,14 @@ const make = Effect.gen(function* () {
         yield* bridge
           .httpJson({
             method: "PUT",
-            path: withProfileQuery("/api/delegation/backends/profile_routes", profileId),
+            path: "/api/delegation/backends/profile_routes",
             purpose: "native-http",
+            ...profileOpt,
             body: {
               profiles: input.profileRoutes.profiles,
               ...(input.profileRoutes.default !== undefined
                 ? { default: input.profileRoutes.default }
                 : {}),
-              ...profileField,
             },
           })
           .pipe(
@@ -623,11 +626,11 @@ const make = Effect.gen(function* () {
         yield* bridge
           .httpJson({
             method: "PUT",
-            path: withProfileQuery("/api/delegation/backend", profileId),
+            path: "/api/delegation/backend",
             purpose: "native-http",
+            ...profileOpt,
             body: {
               backend: input.backend,
-              ...profileField,
             },
           })
           .pipe(
@@ -635,7 +638,7 @@ const make = Effect.gen(function* () {
           );
       }
 
-      return yield* getDelegationRouting(profileId);
+      return yield* getDelegationRouting(normalizedProfileId);
     });
 
   const listRooms: HermesProfilesAndRoomsService["Service"]["listRooms"] = Effect.fn(

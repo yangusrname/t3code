@@ -257,7 +257,9 @@ export const queryControlVerb = Effect.fn("HermesControlSocket.queryControlVerb"
   verb: HermesGatewayControlVerb,
   params?: Record<string, unknown>,
 ): Effect.fn.Return<A, HermesGatewayError> {
-  const encoded = yield* encodeJsonString({ ...params, verb }).pipe(
+  const requestEnvelope =
+    params !== undefined ? { protocol: 1, verb, params } : { protocol: 1, verb };
+  const encoded = yield* encodeJsonString(requestEnvelope).pipe(
     Effect.mapError(
       (cause) =>
         new HermesGatewayError({
@@ -323,7 +325,8 @@ export const queryControlVerb = Effect.fn("HermesControlSocket.queryControlVerb"
         );
         return;
       }
-      const errorDetail = extractControlErrorDetail(parsed as Record<string, unknown>);
+      const record = parsed as Record<string, unknown>;
+      const errorDetail = extractControlErrorDetail(record);
       if (errorDetail !== null) {
         finish(
           Effect.fail(
@@ -335,7 +338,7 @@ export const queryControlVerb = Effect.fn("HermesControlSocket.queryControlVerb"
         );
         return;
       }
-      finish(Effect.succeed(parsed as A));
+      finish(Effect.succeed(("result" in record ? record.result : record) as A));
     };
 
     const timeout = setTimeout(() => {

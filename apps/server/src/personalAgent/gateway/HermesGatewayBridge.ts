@@ -65,6 +65,7 @@ export class HermesGatewayBridge extends Context.Service<
   {
     readonly getStatus: () => Effect.Effect<HermesGatewayConnectionStatus>;
     readonly getServedProfiles?: () => Effect.Effect<ReadonlyArray<string>>;
+    readonly rescanProfiles?: () => Effect.Effect<void, HermesGatewayError>;
     readonly wsRpc: <Res = unknown>(
       method: string,
       params?: Record<string, unknown>,
@@ -830,19 +831,86 @@ const make = Effect.fn("HermesGatewayBridge.make")(function* (
     params?: Record<string, unknown>,
   ) => wsRpcUntyped(method, params) as Effect.Effect<Res, HermesGatewayError>;
 
+  const matchServedProfileId = (
+    entries: ReadonlyArray<HermesGatewayServedProfileEntry>,
+    requestedProfileId: string,
+  ): string | null => {
+    const targetHome = pathApi.resolve(pathApi.join(hermesHome, "profiles", requestedProfileId));
+    const unixSuffix = `/profiles/${requestedProfileId}`;
+    const winSuffix = `\\profiles\\${requestedProfileId}`;
+    for (const entry of entries) {
+      const candidate = typeof entry === "string" ? entry.trim() : entry.profile_id.trim();
+      const candidateHome =
+        typeof entry === "object" && entry !== null && typeof entry.home === "string"
+          ? entry.home.trim()
+          : "";
+      if (candidate === requestedProfileId) return candidate;
+      if (candidate && pathApi.resolve(candidate) === targetHome) return candidate;
+      if (candidateHome && pathApi.resolve(candidateHome) === targetHome) return candidate;
+      if (candidate && (candidate.endsWith(unixSuffix) || candidate.endsWith(winSuffix))) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  const resolveTicketProfileId = Effect.fn("HermesGatewayBridge.resolveTicketProfileId")(function* (
+    resolved: CachedIdentity,
+    requestedProfileId?: string,
+  ) {
+    const trimmed = requestedProfileId?.trim();
+    if (!trimmed || trimmed === "default" || trimmed === resolved.primaryProfileId) {
+      return { resolved, ticketProfileId: resolved.primaryProfileId };
+    }
+    const existingEntries = Array.isArray(resolved.identity.served_profiles)
+      ? resolved.identity.served_profiles
+      : [];
+    const existingMatch = matchServedProfileId(existingEntries, trimmed);
+    if (existingMatch !== null) {
+      return { resolved, ticketProfileId: existingMatch };
+    }
+    yield* queryControlVerb(resolved.socketPath, "serve-profile", { name: trimmed }).pipe(
+      Effect.ignore,
+    );
+    const fresh = yield* resolveIdentity();
+    const freshEntries = Array.isArray(fresh.identity.served_profiles)
+      ? fresh.identity.served_profiles
+      : [];
+    const freshMatch = matchServedProfileId(freshEntries, trimmed);
+    if (freshMatch !== null) {
+      return { resolved: fresh, ticketProfileId: freshMatch };
+    }
+    const fallback = pathApi.isAbsolute(fresh.primaryProfileId)
+      ? pathApi.resolve(pathApi.join(hermesHome, "profiles", trimmed))
+      : trimmed;
+    return { resolved: fresh, ticketProfileId: fallback };
+  });
+
+  const rescanProfiles: NonNullable<HermesGatewayBridge["Service"]["rescanProfiles"]> = Effect.fn(
+    "HermesGatewayBridge.rescanProfiles",
+  )(function* () {
+    const resolved = cachedIdentity ?? (yield* resolveIdentity());
+    yield* queryControlVerb(resolved.socketPath, "rescan-profiles");
+    cachedIdentity = null;
+    yield* resolveIdentity().pipe(Effect.ignore);
+  });
+
   const attemptHttpJson = Effect.fn("HermesGatewayBridge.attemptHttpJson")(function* (
     resolved: CachedIdentity,
     input: HermesGatewayHttpJsonInput,
   ) {
-    const profileId = input.profileId ?? resolved.primaryProfileId;
+    const { resolved: activeResolved, ticketProfileId } = yield* resolveTicketProfileId(
+      resolved,
+      input.profileId,
+    ).pipe(Effect.mapError((error) => ({ stage: "ticket" as const, error })));
     const purpose = input.purpose ?? "native-http";
 
     const ticketResponse = yield* queryControlVerb<HermesGatewaySessionTicketResponse>(
-      resolved.socketPath,
+      activeResolved.socketPath,
       "session-ticket",
       {
-        profile_id: profileId,
-        instance_id: resolved.identity.instance_id,
+        profile_id: ticketProfileId,
+        instance_id: activeResolved.identity.instance_id,
         purpose,
       },
     ).pipe(
@@ -866,7 +934,7 @@ const make = Effect.fn("HermesGatewayBridge.make")(function* (
     }
 
     return yield* sendLoopbackHttpJson({
-      apiOrigin: resolved.identity.api_origin,
+      apiOrigin: activeResolved.identity.api_origin,
       method: input.method,
       path: input.path,
       ticket: ticketResponse.ticket,
@@ -924,6 +992,7 @@ const make = Effect.fn("HermesGatewayBridge.make")(function* (
   return HermesGatewayBridge.of({
     getStatus,
     getServedProfiles,
+    rescanProfiles,
     wsRpc,
     httpJson,
     events,

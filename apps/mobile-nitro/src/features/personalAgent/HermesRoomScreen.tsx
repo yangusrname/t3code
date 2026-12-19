@@ -200,54 +200,47 @@ export function HermesRoomScreen() {
       />
 
       {members.length > 0 ? (
-        <ScrollView
-          showsHorizontalScrollIndicator={false}
-          contentInsetAdjustmentBehavior="never"
-          layout={{ flex: undefined, flexDirection: "row", height: 42 }}
+        <View
+          layout={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            paddingLeft: 16,
+            paddingRight: 16,
+            paddingTop: 6,
+            paddingBottom: 6,
+          }}
         >
-          <ScrollViewContent
-            layout={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingLeft: 16,
-              paddingRight: 16,
-              paddingTop: 6,
-              paddingBottom: 6,
-            }}
-          >
-            {members.map((member) => {
-              const isLead = room?.leadMemberId === member.memberId;
-              return (
-                <Pressable
-                  key={member.memberId}
-                  disabled={!canOperate}
-                  onPress={() => handleInsertMention(member.handle)}
-                  layout={{
-                    paddingLeft: 10,
-                    paddingRight: 10,
-                    paddingTop: 5,
-                    paddingBottom: 5,
-                  }}
-                  style={{
-                    background: isLead
-                      ? themeColorWithAlpha(theme.primary, 0.16)
-                      : theme.groupedCard,
-                    cornerRadius: 999,
-                  }}
+          {members.map((member) => {
+            const isLead = room?.leadMemberId === member.memberId;
+            return (
+              <Pressable
+                key={member.memberId}
+                disabled={!canOperate}
+                onPress={() => handleInsertMention(member.handle)}
+                layout={{
+                  paddingLeft: 10,
+                  paddingRight: 10,
+                  paddingTop: 5,
+                  paddingBottom: 5,
+                }}
+                style={{
+                  background: isLead ? themeColorWithAlpha(theme.primary, 0.16) : theme.groupedCard,
+                  cornerRadius: 999,
+                }}
+              >
+                <Text
+                  fontSize={12}
+                  fontWeight="semibold"
+                  color={isLead ? theme.primaryText : theme.foreground}
                 >
-                  <Text
-                    fontSize={12}
-                    fontWeight="semibold"
-                    color={isLead ? theme.primaryText : theme.foreground}
-                  >
-                    {isLead ? `@${member.handle} · ${m(msg("Lead"))}` : `@${member.handle}`}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollViewContent>
-        </ScrollView>
+                  {isLead ? `@${member.handle} · ${m(msg("Lead"))}` : `@${member.handle}`}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       ) : null}
 
       <ScrollView layout={{ flex: 1 }}>
