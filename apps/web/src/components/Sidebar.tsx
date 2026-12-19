@@ -125,6 +125,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { SidebarAgentRoomsSection } from "./personalAgent/SidebarAgentRoomsSection";
 import { SidebarPersonalAgentCard } from "./sidebar/SidebarPersonalAgentCard";
 import {
   isSubfolderOfRepositoryGroup,
@@ -4057,6 +4058,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 onArchiveHistoryThread={(session) =>
                   void handleArchivePersonalAgentHistoryThread(session)
                 }
+              />
+            ) : null}
+            {personalAgentEntry &&
+            !isSearchingThreads &&
+            (domainFilter === "all" || domainFilter === "personal") ? (
+              <SidebarAgentRoomsSection
+                environmentId={personalAgentEntry.environmentId}
+                canOperate={canOperatePersonalAgent}
+                onNavigate={() => {
+                  if (isMobile) setOpenMobile(false);
+                }}
               />
             ) : null}
           </SidebarGroup>

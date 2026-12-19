@@ -157,6 +157,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
+import { HomeAgentRoomsCard } from "../personalAgent/HomeAgentRoomsCard.tsx";
 import { PersonalAgentCard } from "./PersonalAgentCard.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
@@ -2039,6 +2040,28 @@ function ChatsContent() {
           onOpenHub={handleOpenPersonalAgentHub}
           onSelectHistoryThread={handleSelectPersonalAgentHistoryThread}
           onArchiveHistoryThread={handleArchivePersonalAgentHistoryThread}
+        />
+      ) : null}
+      {personalAgentEntry !== null &&
+      (domainFilter === "all" || domainFilter === "personal") &&
+      !searching &&
+      !selectionMode ? (
+        <HomeAgentRoomsCard
+          environmentId={personalAgentEntry.environmentId}
+          canOperate={operateScopes.get(personalAgentEntry.environmentId)?.canOperate ?? false}
+          sidebarPane={inSidebar}
+          onOpenRoom={(roomId, title) =>
+            selectSplitDetail<DetailRoutes, "HermesRoom">(
+              stackNavigation,
+              splitRole,
+              "HermesRoom",
+              {
+                environmentId: personalAgentEntry.environmentId,
+                roomId,
+                title,
+              },
+            )
+          }
         />
       ) : null}
       {hasAnyThreads ? (

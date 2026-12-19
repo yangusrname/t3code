@@ -9,6 +9,7 @@ import {
   MessageSquareIcon,
   SlidersHorizontalIcon,
   SmartphoneIcon,
+  UsersIcon,
   WrenchIcon,
 } from "lucide-react";
 
@@ -40,6 +41,7 @@ import { PersonalDevicesTab } from "./PersonalDevicesTab";
 import { PersonalFilesTab } from "./PersonalFilesTab";
 import { PersonalMemoryTab } from "./PersonalMemoryTab";
 import { PersonalOverviewTab } from "./PersonalOverviewTab";
+import { PersonalProfilesRoutingTab } from "./PersonalProfilesRoutingTab";
 import { PersonalSkillsTab } from "./PersonalSkillsTab";
 import { PersonalSoulTab } from "./PersonalSoulTab";
 import type { PersonalAgentHubSearch, PersonalAgentHubTab } from "./personalAgentHub.logic";
@@ -91,6 +93,7 @@ export function PersonalAgentHubPage() {
       : null;
 
   const activeTab: PersonalAgentHubTab = search.tab ?? "overview";
+  const activeProfileId = search.profile;
 
   const updateSearch = (next: PersonalAgentHubSearch, replace = false) => {
     void navigate({
@@ -108,7 +111,23 @@ export function PersonalAgentHubPage() {
           ? { env: search.env }
           : {}),
       ...(tab === "overview" ? {} : { tab }),
+      ...(activeProfileId !== undefined ? { profile: activeProfileId } : {}),
     });
+  };
+
+  const setProfile = (profile: string | undefined) => {
+    updateSearch(
+      {
+        ...(environmentId !== null
+          ? { env: environmentId }
+          : search.env !== undefined
+            ? { env: search.env }
+            : {}),
+        ...(activeTab === "overview" ? {} : { tab: activeTab }),
+        ...(profile !== undefined ? { profile } : {}),
+      },
+      true,
+    );
   };
 
   const overviewQuery = useEnvironmentQuery(
@@ -116,6 +135,13 @@ export function PersonalAgentHubPage() {
       ? serverEnvironment.personalAgentHubOverview({ environmentId, input: {} })
       : null,
   );
+  const profilesQuery = useEnvironmentQuery(
+    environmentId !== null ? serverEnvironment.hermesProfiles({ environmentId, input: {} }) : null,
+  );
+  const profiles = profilesQuery.data?.profiles ?? [];
+  const defaultProfileName = profiles.find((entry) => entry.isDefault)?.name ?? null;
+  const selectedProfileValue = activeProfileId ?? defaultProfileName ?? "__default__";
+  const profileTabKey = `${environmentId ?? "none"}:${activeProfileId ?? "default"}`;
 
   const navItems: ReadonlyArray<{
     readonly id: PersonalAgentHubTab;
@@ -123,6 +149,7 @@ export function PersonalAgentHubPage() {
     readonly icon: typeof SlidersHorizontalIcon;
   }> = [
     { id: "overview", label: gt`Overview & Settings`, icon: SlidersHorizontalIcon },
+    { id: "profiles", label: gt`Profiles & Routing`, icon: UsersIcon },
     { id: "soul", label: gt`Soul (SOUL.md)`, icon: BotIcon },
     { id: "memory", label: gt`Memory & Profile`, icon: BrainIcon },
     { id: "files", label: gt`Files & Deliverables`, icon: FolderOpenIcon },
@@ -202,6 +229,39 @@ export function PersonalAgentHubPage() {
                 {connected.map((environment) => (
                   <SelectItem key={environment.environmentId} value={environment.environmentId}>
                     {environment.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : null}
+
+          {environmentId !== null && profiles.length > 0 ? (
+            <Select
+              value={selectedProfileValue}
+              onValueChange={(value) => {
+                if (value === null) return;
+                const matched = profiles.find((entry) => entry.name === value);
+                setProfile(matched?.isDefault || value === "__default__" ? undefined : value);
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-auto max-w-52"
+                aria-label={gt({ context: "a Hermes persona profile to pick" })`Profile`}
+              >
+                <SelectValue>
+                  {activeProfileId
+                    ? `@${activeProfileId}`
+                    : defaultProfileName
+                      ? `@${defaultProfileName}`
+                      : gt`Default`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {profiles.map((profile) => (
+                  <SelectItem key={profile.name} value={profile.name}>
+                    {profile.displayName.trim() || profile.name}
+                    {profile.isDefault ? ` (${gt`default`})` : ""}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -290,16 +350,39 @@ export function PersonalAgentHubPage() {
                 overviewQuery={overviewQuery}
                 onNavigateTab={setTab}
               />
+            ) : activeTab === "profiles" ? (
+              <PersonalProfilesRoutingTab
+                key={profileTabKey}
+                environmentId={environmentId}
+                profileId={activeProfileId}
+                onSelectProfile={setProfile}
+              />
             ) : activeTab === "soul" ? (
-              <PersonalSoulTab key={environmentId} environmentId={environmentId} />
+              <PersonalSoulTab
+                key={profileTabKey}
+                environmentId={environmentId}
+                profileId={activeProfileId}
+              />
             ) : activeTab === "memory" ? (
-              <PersonalMemoryTab key={environmentId} environmentId={environmentId} />
+              <PersonalMemoryTab
+                key={profileTabKey}
+                environmentId={environmentId}
+                profileId={activeProfileId}
+              />
             ) : activeTab === "files" ? (
               <PersonalFilesTab key={environmentId} environmentId={environmentId} />
             ) : activeTab === "skills" ? (
-              <PersonalSkillsTab key={environmentId} environmentId={environmentId} />
+              <PersonalSkillsTab
+                key={profileTabKey}
+                environmentId={environmentId}
+                profileId={activeProfileId}
+              />
             ) : activeTab === "automations" ? (
-              <PersonalAutomationsTab key={environmentId} environmentId={environmentId} />
+              <PersonalAutomationsTab
+                key={profileTabKey}
+                environmentId={environmentId}
+                profileId={activeProfileId}
+              />
             ) : (
               <PersonalDevicesTab key={environmentId} environmentId={environmentId} />
             )}

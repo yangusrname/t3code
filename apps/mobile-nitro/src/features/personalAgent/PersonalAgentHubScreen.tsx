@@ -56,6 +56,7 @@ import { Note, SettingsPage, ToggleRow } from "../settings/controls.tsx";
 import { queueComposerDraft } from "../thread/Composer.tsx";
 import { PersonalAgentAutomationsTab } from "./PersonalAgentAutomationsTab.tsx";
 import { PersonalAgentDevicesTab } from "./PersonalAgentDevicesTab.tsx";
+import { PersonalAgentProfilesTab } from "./PersonalAgentProfilesTab.tsx";
 import {
   BadgePill,
   formatHubTimestamp,
@@ -65,7 +66,15 @@ import {
 } from "./PersonalAgentHubShared.tsx";
 import { PersonalAgentSkillsTab } from "./PersonalAgentSkillsTab.tsx";
 
-type HubTab = "overview" | "soul" | "memory" | "files" | "skills" | "automations" | "devices";
+type HubTab =
+  | "overview"
+  | "profiles"
+  | "soul"
+  | "memory"
+  | "files"
+  | "skills"
+  | "automations"
+  | "devices";
 
 const isPersonalAgentHubError = Schema.is(PersonalAgentHubError);
 
@@ -1018,6 +1027,7 @@ function OverviewTab({
 
 function SoulEditor(props: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly soul: PersonalAgentSoulDocument;
   readonly waiting: boolean;
   readonly canOperate: boolean;
@@ -1070,6 +1080,7 @@ function SoulEditor(props: {
       {
         environmentId: props.environmentId,
         input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
           content: draftContent,
           expectedEtag: loadedEtag,
         },
@@ -1118,7 +1129,10 @@ function SoulEditor(props: {
       void runAtomCommand(
         appAtomRegistry,
         serverEnvironment.restorePersonalAgentSoulBackup,
-        { environmentId: props.environmentId, input: {} },
+        {
+          environmentId: props.environmentId,
+          input: props.profileId ? { profileId: props.profileId } : {},
+        },
         { reportFailure: false },
       ).then((result) => {
         setRestoring(false);
@@ -1217,13 +1231,18 @@ function SoulEditor(props: {
 
 function SoulTab({
   environmentId,
+  profileId,
   canOperate,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly canOperate: boolean;
 }) {
   const m = useMessages();
-  const soulAtom = serverEnvironment.personalAgentSoul({ environmentId, input: {} });
+  const soulAtom = serverEnvironment.personalAgentSoul({
+    environmentId,
+    input: profileId ? { profileId } : {},
+  });
   const soulResult = useAtomValue(soulAtom);
   const soul = AsyncResult.getOrElse(soulResult, () => null);
   const refresh = () => {
@@ -1253,6 +1272,7 @@ function SoulTab({
   return (
     <SoulEditor
       environmentId={environmentId}
+      profileId={profileId}
       soul={soul}
       waiting={soulResult.waiting}
       canOperate={canOperate}
@@ -1304,14 +1324,19 @@ function MemoryBudgetCard({ section }: { readonly section: PersonalAgentMemorySe
 
 function MemoryTab({
   environmentId,
+  profileId,
   canOperate,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly canOperate: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const memoryAtom = serverEnvironment.personalAgentMemory({ environmentId, input: {} });
+  const memoryAtom = serverEnvironment.personalAgentMemory({
+    environmentId,
+    input: profileId ? { profileId } : {},
+  });
   const memoryResult = useAtomValue(memoryAtom);
   const snapshot = AsyncResult.getOrElse(memoryResult, () => null);
   const [scope, setScope] = useState<PersonalAgentMemoryScope>("memory");
@@ -1359,6 +1384,7 @@ function MemoryTab({
       {
         environmentId,
         input: {
+          ...(profileId ? { profileId } : {}),
           scope,
           content: trimmed,
           expectedEtag: section.etag,
@@ -1396,6 +1422,7 @@ function MemoryTab({
         {
           environmentId,
           input: {
+            ...(profileId ? { profileId } : {}),
             scope,
             index,
             expectedEtag: section.etag,
@@ -1695,7 +1722,17 @@ export function PersonalAgentHubContent(props: {
   const m = useMessages();
   const { environmentId } = props;
   const [activeTab, setActiveTab] = useState<HubTab>(props.initialTab ?? "overview");
+  const [activeProfileId, setActiveProfileId] = useState<string | undefined>(undefined);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+
+  const profilesAtom = serverEnvironment.hermesProfiles({
+    environmentId,
+    input: {},
+  });
+  const profilesResult = useAtomValue(profilesAtom);
+  const profiles = AsyncResult.getOrElse(profilesResult, () => null)?.profiles ?? [];
+  const defaultProfileName = profiles.find((entry) => entry.isDefault)?.name ?? null;
+  const profileTabKey = `${environmentId}:${activeProfileId ?? "default"}`;
 
   const tabs: ReadonlyArray<{
     readonly value: HubTab;
@@ -1703,6 +1740,7 @@ export function PersonalAgentHubContent(props: {
     readonly icon: string;
   }> = [
     { value: "overview", label: m(msg("Overview")), icon: "sparkles" },
+    { value: "profiles", label: m(msg("Profiles & Routing")), icon: "person.2" },
     { value: "soul", label: m(msg("Soul")), icon: "doc.text" },
     { value: "memory", label: m(msg("Memory")), icon: "brain" },
     { value: "files", label: m(msg("Files")), icon: "folder" },
@@ -1713,6 +1751,65 @@ export function PersonalAgentHubContent(props: {
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      {profiles.length > 0 ? (
+        <ScrollView
+          showsHorizontalScrollIndicator={false}
+          contentInsetAdjustmentBehavior="never"
+          layout={{ flex: undefined, flexDirection: "row", height: 40 }}
+        >
+          <ScrollViewContent
+            layout={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingLeft: 16,
+              paddingRight: 16,
+              paddingTop: 6,
+              paddingBottom: 2,
+            }}
+          >
+            <Text fontSize={12} fontWeight="semibold" color={theme.muted}>
+              {m(msg("Profile:"))}
+            </Text>
+            {profiles.map((profile) => {
+              const selected =
+                (activeProfileId === undefined && profile.isDefault) ||
+                activeProfileId === profile.name ||
+                (activeProfileId === undefined &&
+                  defaultProfileName === null &&
+                  profiles[0]?.name === profile.name);
+              return (
+                <Pressable
+                  key={profile.name}
+                  onPress={() => setActiveProfileId(profile.isDefault ? undefined : profile.name)}
+                  layout={{
+                    height: 28,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    paddingLeft: 10,
+                    paddingRight: 10,
+                  }}
+                  style={{
+                    background: selected
+                      ? themeColorWithAlpha(theme.primary, 0.16)
+                      : theme.groupedCard,
+                    cornerRadius: 999,
+                  }}
+                >
+                  <Text
+                    fontSize={12}
+                    fontWeight={selected ? "semibold" : "medium"}
+                    color={selected ? theme.primaryText : theme.foreground}
+                    numberOfLines={1}
+                  >
+                    @{profile.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollViewContent>
+        </ScrollView>
+      ) : null}
       <ScrollView
         showsHorizontalScrollIndicator={false}
         contentInsetAdjustmentBehavior="never"
@@ -1770,16 +1867,44 @@ export function PersonalAgentHubContent(props: {
       <View layout={{ flex: 1 }}>
         {activeTab === "overview" ? (
           <OverviewTab environmentId={environmentId} canOperate={canOperate} />
+        ) : activeTab === "profiles" ? (
+          <PersonalAgentProfilesTab
+            key={profileTabKey}
+            environmentId={environmentId}
+            profileId={activeProfileId}
+            canOperate={canOperate}
+            onSelectProfile={setActiveProfileId}
+          />
         ) : activeTab === "soul" ? (
-          <SoulTab environmentId={environmentId} canOperate={canOperate} />
+          <SoulTab
+            key={profileTabKey}
+            environmentId={environmentId}
+            profileId={activeProfileId}
+            canOperate={canOperate}
+          />
         ) : activeTab === "memory" ? (
-          <MemoryTab environmentId={environmentId} canOperate={canOperate} />
+          <MemoryTab
+            key={profileTabKey}
+            environmentId={environmentId}
+            profileId={activeProfileId}
+            canOperate={canOperate}
+          />
         ) : activeTab === "files" ? (
           <FilesTab environmentId={environmentId} />
         ) : activeTab === "skills" ? (
-          <PersonalAgentSkillsTab environmentId={environmentId} canOperate={canOperate} />
+          <PersonalAgentSkillsTab
+            key={profileTabKey}
+            environmentId={environmentId}
+            profileId={activeProfileId}
+            canOperate={canOperate}
+          />
         ) : activeTab === "automations" ? (
-          <PersonalAgentAutomationsTab environmentId={environmentId} canOperate={canOperate} />
+          <PersonalAgentAutomationsTab
+            key={profileTabKey}
+            environmentId={environmentId}
+            profileId={activeProfileId}
+            canOperate={canOperate}
+          />
         ) : (
           <PersonalAgentDevicesTab environmentId={environmentId} canOperate={canOperate} />
         )}

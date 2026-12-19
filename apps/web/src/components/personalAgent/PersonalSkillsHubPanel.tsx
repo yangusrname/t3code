@@ -50,12 +50,14 @@ function findingBadgeVariant(
 
 export function PersonalSkillsHubPanel({
   environmentId,
+  profileId,
   canOperate,
   supportsSkillHub,
   overviewLoading,
   onInstalled,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly canOperate: boolean;
   readonly supportsSkillHub: boolean;
   readonly overviewLoading: boolean;
@@ -126,7 +128,7 @@ export function PersonalSkillsHubPanel({
     setSearchError(null);
     const result = await searchHub({
       environmentId,
-      input: { query: trimmed, limit: 25 },
+      input: { ...(profileId ? { profileId } : {}), query: trimmed, limit: 25 },
     });
     setSearching(false);
     setHasSearched(true);
@@ -153,7 +155,7 @@ export function PersonalSkillsHubPanel({
 
     const result = await scanHub({
       environmentId,
-      input: { identifier: item.identifier },
+      input: { ...(profileId ? { profileId } : {}), identifier: item.identifier },
     });
     setScanningIdentifier(null);
 
@@ -183,6 +185,7 @@ export function PersonalSkillsHubPanel({
     const result = await installHub({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         identifier: selectedItem.identifier,
         ...(selectedItem.category ? { category: selectedItem.category } : {}),
         ...(activeScan.riskLevel === "high" ? { force: true } : {}),

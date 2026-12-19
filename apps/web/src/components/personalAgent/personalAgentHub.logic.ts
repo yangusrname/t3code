@@ -10,6 +10,7 @@ export const PERSONAL_AGENT_HUB_TABS = [
   "files",
   "skills",
   "automations",
+  "profiles",
   "devices",
 ] as const;
 
@@ -18,6 +19,7 @@ export type PersonalAgentHubTab = (typeof PERSONAL_AGENT_HUB_TABS)[number];
 export interface PersonalAgentHubSearch {
   readonly env?: string | undefined;
   readonly tab?: PersonalAgentHubTab | undefined;
+  readonly profile?: string | undefined;
 }
 
 export function parsePersonalAgentHubTab(value: unknown): PersonalAgentHubTab | undefined {

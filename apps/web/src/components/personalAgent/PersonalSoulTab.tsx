@@ -20,12 +20,21 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { isPersonalAgentHubError } from "./personalAgentHub.logic";
 
-export function PersonalSoulTab({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function PersonalSoulTab({
+  environmentId,
+  profileId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const soulQuery = useEnvironmentQuery(
-    serverEnvironment.personalAgentSoul({ environmentId, input: {} }),
+    serverEnvironment.personalAgentSoul({
+      environmentId,
+      input: profileId ? { profileId } : {},
+    }),
   );
   const saveSoul = useAtomCommand(serverEnvironment.savePersonalAgentSoul, {
     reportFailure: false,
@@ -107,6 +116,7 @@ export function PersonalSoulTab({ environmentId }: { readonly environmentId: Env
     const result = await saveSoul({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         content: draftContent,
         expectedEtag: loadedEtag ?? soul.etag,
       },
@@ -143,7 +153,7 @@ export function PersonalSoulTab({ environmentId }: { readonly environmentId: Env
     setConflictMessage(null);
     const result = await restoreBackup({
       environmentId,
-      input: {},
+      input: profileId ? { profileId } : {},
     });
     setRestoring(false);
     if (result._tag !== "Success") {

@@ -40,12 +40,14 @@ import { isPersonalAgentHubError } from "./personalAgentHub.logic";
 
 function MemorySectionCard({
   environmentId,
+  profileId,
   section,
   canOperate,
   searchQuery,
   onRefresh,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly section: PersonalAgentMemorySection;
   readonly canOperate: boolean;
   readonly searchQuery: string;
@@ -121,6 +123,7 @@ function MemorySectionCard({
     const result = await upsertEntry({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         scope: section.scope,
         content,
         expectedEtag: section.etag,
@@ -146,6 +149,7 @@ function MemorySectionCard({
     const result = await upsertEntry({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         scope: section.scope,
         index,
         content,
@@ -172,6 +176,7 @@ function MemorySectionCard({
     const result = await deleteEntry({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         scope: section.scope,
         index,
         expectedEtag: section.etag,
@@ -199,6 +204,7 @@ function MemorySectionCard({
     const result = await saveDocument({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         scope: section.scope,
         raw: rawDraft,
         expectedEtag: loadedEtag,
@@ -457,11 +463,20 @@ function MemorySectionCard({
   );
 }
 
-export function PersonalMemoryTab({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function PersonalMemoryTab({
+  environmentId,
+  profileId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
+}) {
   const gt = useGT();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const memoryQuery = useEnvironmentQuery(
-    serverEnvironment.personalAgentMemory({ environmentId, input: {} }),
+    serverEnvironment.personalAgentMemory({
+      environmentId,
+      input: profileId ? { profileId } : {},
+    }),
   );
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMobileScope, setActiveMobileScope] = useState<PersonalAgentMemoryScope>("memory");
@@ -555,6 +570,7 @@ export function PersonalMemoryTab({ environmentId }: { readonly environmentId: E
         <div className={cn(activeMobileScope !== "memory" && "hidden xl:block")}>
           <MemorySectionCard
             environmentId={environmentId}
+            profileId={profileId}
             section={snapshot.memory}
             canOperate={canOperate}
             searchQuery={searchQuery}
@@ -564,6 +580,7 @@ export function PersonalMemoryTab({ environmentId }: { readonly environmentId: E
         <div className={cn(activeMobileScope !== "user" && "hidden xl:block")}>
           <MemorySectionCard
             environmentId={environmentId}
+            profileId={profileId}
             section={snapshot.user}
             canOperate={canOperate}
             searchQuery={searchQuery}

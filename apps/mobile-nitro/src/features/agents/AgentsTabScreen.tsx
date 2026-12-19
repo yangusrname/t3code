@@ -118,12 +118,19 @@ function EnvironmentAutomationsSummary(props: {
     environmentId: props.environmentId,
     input: {},
   });
+  const inboxAtom = serverEnvironment.personalAgentInbox({
+    environmentId: props.environmentId,
+    input: { limit: 20 },
+  });
   const automationsResult = useAtomValue(automationsAtom);
   const briefingsResult = useAtomValue(briefingsAtom);
+  const inboxResult = useAtomValue(inboxAtom);
   const automationsData = AsyncResult.getOrElse(automationsResult, () => null);
   const briefingsData = AsyncResult.getOrElse(briefingsResult, () => null);
+  const inboxData = AsyncResult.getOrElse(inboxResult, () => null);
   const automations = automationsData?.items ?? [];
   const briefings = briefingsData?.items ?? [];
+  const unreadInboxCount = inboxData?.unreadCount ?? 0;
   const enabledCount = automations.filter((item) => item.enabled).length;
 
   return (
@@ -139,6 +146,19 @@ function EnvironmentAutomationsSummary(props: {
               msg`${plural({ count: enabledCount }, { one: part`${{ count: enabledCount }} active`, other: part`${{ count: enabledCount }} active` })}`,
             )}
             detail={String(automations.length)}
+            chevron
+            onPress={props.onOpenAll}
+          />
+          <Hairline />
+          <GroupedRow
+            icon="tray"
+            title={m(msg("Inbox"))}
+            subtitle={
+              unreadInboxCount > 0
+                ? m(msg`${{ count: unreadInboxCount }} unread`)
+                : m(msg("Reply to continue scheduled deliveries"))
+            }
+            detail={String(inboxData?.items.length ?? 0)}
             chevron
             onPress={props.onOpenAll}
           />

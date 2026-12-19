@@ -112,6 +112,7 @@ function skillSourceColor(source: PersonalSkillSource, theme: ReturnType<typeof 
 
 function SkillMarkdownEditor(props: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly skill: PersonalSkillDetail;
   readonly waiting: boolean;
   readonly canOperate: boolean;
@@ -168,7 +169,11 @@ function SkillMarkdownEditor(props: {
       serverEnvironment.togglePersonalAgentSkill,
       {
         environmentId: props.environmentId,
-        input: { id: props.skill.id, enabled: nextEnabled },
+        input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
+          id: props.skill.id,
+          enabled: nextEnabled,
+        },
       },
       { reportFailure: false },
     ).then((result) => {
@@ -193,7 +198,11 @@ function SkillMarkdownEditor(props: {
       serverEnvironment.setPersonalAgentSkillLock,
       {
         environmentId: props.environmentId,
-        input: { id: props.skill.id, locked: nextLocked },
+        input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
+          id: props.skill.id,
+          locked: nextLocked,
+        },
       },
       { reportFailure: false },
     ).then((result) => {
@@ -221,6 +230,7 @@ function SkillMarkdownEditor(props: {
       {
         environmentId: props.environmentId,
         input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
           id: props.skill.id,
           content: draftContent,
           expectedEtag: loadedEtag,
@@ -271,7 +281,10 @@ function SkillMarkdownEditor(props: {
         serverEnvironment.uninstallPersonalAgentSkill,
         {
           environmentId: props.environmentId,
-          input: { name: props.skill.name },
+          input: {
+            ...(props.profileId ? { profileId: props.profileId } : {}),
+            name: props.skill.name,
+          },
         },
         { reportFailure: false },
       ).then((result) => {
@@ -425,6 +438,7 @@ function SkillMarkdownEditor(props: {
 
 function SkillDetailView(props: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly skillId: string;
   readonly canOperate: boolean;
   readonly onBack: () => void;
@@ -433,7 +447,7 @@ function SkillDetailView(props: {
   const m = useMessages();
   const detailAtom = serverEnvironment.personalAgentSkillDetail({
     environmentId: props.environmentId,
-    input: { id: props.skillId },
+    input: { ...(props.profileId ? { profileId: props.profileId } : {}), id: props.skillId },
   });
   const detailResult = useAtomValue(detailAtom);
   const skill = AsyncResult.getOrElse(detailResult, () => null);
@@ -471,6 +485,7 @@ function SkillDetailView(props: {
   return (
     <SkillMarkdownEditor
       environmentId={props.environmentId}
+      profileId={props.profileId}
       skill={skill}
       waiting={detailResult.waiting}
       canOperate={props.canOperate}
@@ -483,6 +498,7 @@ function SkillDetailView(props: {
 
 function SkillHubMarketView(props: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly canOperate: boolean;
   readonly onInstalled: () => void;
 }) {
@@ -514,7 +530,11 @@ function SkillHubMarketView(props: {
       serverEnvironment.searchPersonalAgentSkillHub,
       {
         environmentId: props.environmentId,
-        input: { query: trimmed, limit: 20 },
+        input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
+          query: trimmed,
+          limit: 20,
+        },
       },
       { reportFailure: false },
     ).then((result) => {
@@ -543,7 +563,10 @@ function SkillHubMarketView(props: {
       serverEnvironment.scanPersonalAgentSkillHub,
       {
         environmentId: props.environmentId,
-        input: { identifier: item.identifier },
+        input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
+          identifier: item.identifier,
+        },
       },
       { reportFailure: false },
     ).then((result) => {
@@ -568,6 +591,7 @@ function SkillHubMarketView(props: {
       {
         environmentId: props.environmentId,
         input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
           identifier: item.identifier,
           ...(item.category !== null && item.category.trim() !== ""
             ? { category: item.category.trim() }
@@ -920,13 +944,14 @@ function SkillHubMarketView(props: {
 
 export function PersonalAgentSkillsTab(props: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly canOperate: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const skillsAtom = serverEnvironment.personalAgentSkills({
     environmentId: props.environmentId,
-    input: {},
+    input: props.profileId ? { profileId: props.profileId } : {},
   });
   const skillsResult = useAtomValue(skillsAtom);
   const listData = AsyncResult.getOrElse(skillsResult, () => null);
@@ -944,6 +969,7 @@ export function PersonalAgentSkillsTab(props: {
     return (
       <SkillDetailView
         environmentId={props.environmentId}
+        profileId={props.profileId}
         skillId={selectedSkillId}
         canOperate={props.canOperate}
         onBack={() => setSelectedSkillId(null)}
@@ -974,6 +1000,7 @@ export function PersonalAgentSkillsTab(props: {
         {modeToggle}
         <SkillHubMarketView
           environmentId={props.environmentId}
+          profileId={props.profileId}
           canOperate={props.canOperate}
           onInstalled={refresh}
         />
@@ -1016,7 +1043,11 @@ export function PersonalAgentSkillsTab(props: {
       serverEnvironment.togglePersonalAgentSkill,
       {
         environmentId: props.environmentId,
-        input: { id: skill.id, enabled },
+        input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
+          id: skill.id,
+          enabled,
+        },
       },
       { reportFailure: false },
     ).then((result) => {
@@ -1040,7 +1071,11 @@ export function PersonalAgentSkillsTab(props: {
       serverEnvironment.setPersonalAgentSkillLock,
       {
         environmentId: props.environmentId,
-        input: { id: skill.id, locked: !skill.locked },
+        input: {
+          ...(props.profileId ? { profileId: props.profileId } : {}),
+          id: skill.id,
+          locked: !skill.locked,
+        },
       },
       { reportFailure: false },
     ).then((result) => {
@@ -1073,7 +1108,10 @@ export function PersonalAgentSkillsTab(props: {
         serverEnvironment.uninstallPersonalAgentSkill,
         {
           environmentId: props.environmentId,
-          input: { name: skill.name },
+          input: {
+            ...(props.profileId ? { profileId: props.profileId } : {}),
+            name: skill.name,
+          },
         },
         { reportFailure: false },
       ).then((result) => {

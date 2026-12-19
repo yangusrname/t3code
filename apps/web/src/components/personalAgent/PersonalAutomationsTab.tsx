@@ -7,19 +7,23 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type PersonalAutomationItem,
+  type PersonalInboxItem,
   ScheduledTaskId,
 } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
   CalendarClockIcon,
+  CheckCheckIcon,
   ExternalLinkIcon,
   InboxIcon,
+  MailOpenIcon,
   PackageIcon,
   PencilIcon,
   PlayIcon,
   PlusIcon,
   RefreshCwIcon,
+  SendIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useState } from "react";
@@ -47,7 +51,8 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { formatPersonalIsoTimestamp } from "./personalAgentHub.logic";
+import { sortInboxItems } from "./hermesRoom.logic";
+import { formatPersonalIsoTimestamp, formatPersonalTimestamp } from "./personalAgentHub.logic";
 
 interface CronFormState {
   readonly id: string | null;
@@ -84,18 +89,30 @@ function statusBadgeVariant(
 
 export function PersonalAutomationsTab({
   environmentId,
+  profileId,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigate = useNavigate();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
   const automationsQuery = useEnvironmentQuery(
-    serverEnvironment.personalAgentAutomations({ environmentId, input: {} }),
+    serverEnvironment.personalAgentAutomations({
+      environmentId,
+      input: profileId ? { profileId } : {},
+    }),
   );
   const briefingsQuery = useEnvironmentQuery(
     serverEnvironment.personalAgentBriefings({ environmentId, input: {} }),
+  );
+  const inboxQuery = useEnvironmentQuery(
+    serverEnvironment.personalAgentInbox({
+      environmentId,
+      input: { ...(profileId ? { profileId } : {}), limit: 50 },
+    }),
   );
 
   const upsertCron = useAtomCommand(serverEnvironment.upsertPersonalAgentHermesCron, {
@@ -110,12 +127,21 @@ export function PersonalAutomationsTab({
   const deleteCron = useAtomCommand(serverEnvironment.deletePersonalAgentHermesCron, {
     reportFailure: false,
   });
+  const markInboxRead = useAtomCommand(serverEnvironment.markPersonalAgentInboxRead, {
+    reportFailure: false,
+  });
+  const continueInboxItem = useAtomCommand(serverEnvironment.continuePersonalAgentInboxItem, {
+    reportFailure: false,
+  });
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [formState, setFormState] = useState<CronFormState>(EMPTY_CRON_FORM);
   const [savingForm, setSavingForm] = useState(false);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
   const [runningJobId, setRunningJobId] = useState<string | null>(null);
+  const [replyDrafts, setReplyDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [busyInboxId, setBusyInboxId] = useState<string | null>(null);
+  const [continuingInboxId, setContinuingInboxId] = useState<string | null>(null);
 
   const openCreateDialog = () => {
     setFormState(EMPTY_CRON_FORM);
@@ -151,6 +177,7 @@ export function PersonalAutomationsTab({
     const result = await upsertCron({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         ...(formState.id !== null ? { id: formState.id } : {}),
         name,
         schedule,
@@ -183,7 +210,7 @@ export function PersonalAutomationsTab({
     setBusyJobId(item.id);
     const result = await toggleCron({
       environmentId,
-      input: { id: item.id, enabled },
+      input: { ...(profileId ? { profileId } : {}), id: item.id, enabled },
     });
     setBusyJobId(null);
     if (result._tag !== "Success") {
@@ -209,7 +236,7 @@ export function PersonalAutomationsTab({
     setRunningJobId(item.id);
     const result = await runCronNow({
       environmentId,
-      input: { id: item.id },
+      input: { ...(profileId ? { profileId } : {}), id: item.id },
     });
     setRunningJobId(null);
     if (result._tag !== "Success") {
@@ -237,7 +264,7 @@ export function PersonalAutomationsTab({
     setBusyJobId(item.id);
     const result = await deleteCron({
       environmentId,
-      input: { id: item.id },
+      input: { ...(profileId ? { profileId } : {}), id: item.id },
     });
     setBusyJobId(null);
     if (result._tag !== "Success") {
@@ -258,8 +285,68 @@ export function PersonalAutomationsTab({
     });
   };
 
+  const handleToggleInboxRead = async (item: PersonalInboxItem) => {
+    if (!canOperate || busyInboxId !== null) return;
+    setBusyInboxId(item.sessionId);
+    const result = await markInboxRead({
+      environmentId,
+      input: {
+        ...(profileId ? { profileId } : {}),
+        sessionId: item.sessionId,
+        read: item.unread,
+      },
+    });
+    setBusyInboxId(null);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt`Failed to update inbox item`,
+          description: thrownErrorMessage(error, m) ?? gt`Please try again.`,
+        });
+      }
+      return;
+    }
+    inboxQuery.refresh();
+  };
+
+  const handleContinueInbox = async (item: PersonalInboxItem) => {
+    const replyText = (replyDrafts[item.sessionId] ?? "").trim();
+    if (!canOperate || continuingInboxId !== null || !replyText) return;
+    setContinuingInboxId(item.sessionId);
+    const result = await continueInboxItem({
+      environmentId,
+      input: {
+        ...(profileId ? { profileId } : {}),
+        sessionId: item.sessionId,
+        replyText,
+      },
+    });
+    setContinuingInboxId(null);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt`Failed to continue inbox session`,
+          description: thrownErrorMessage(error, m) ?? gt`Please try again.`,
+        });
+      }
+      return;
+    }
+    setReplyDrafts((current) => ({ ...current, [item.sessionId]: "" }));
+    inboxQuery.refresh();
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId, threadId: result.value.threadId },
+    });
+  };
+
   const automations = automationsQuery.data?.items ?? [];
   const briefings = briefingsQuery.data?.items ?? [];
+  const inboxItems = sortInboxItems(inboxQuery.data?.items ?? []);
+  const unreadInboxCount = inboxQuery.data?.unreadCount ?? 0;
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6">
@@ -464,6 +551,160 @@ export function PersonalAutomationsTab({
                 );
               })}
             </ul>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-foreground">{gt`Inbox`}</h2>
+              {inboxQuery.data !== null ? (
+                <Badge variant={unreadInboxCount > 0 ? "info" : "outline"}>
+                  {unreadInboxCount > 0
+                    ? gt`${{ count: unreadInboxCount }} unread`
+                    : inboxItems.length}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {gt`Cron and proactive deliveries from Hermes. Reply inline to continue in a live thread.`}
+            </p>
+          </div>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => inboxQuery.refresh()}
+            disabled={inboxQuery.isPending}
+          >
+            <RefreshCwIcon />
+            <span>{gt`Refresh`}</span>
+          </Button>
+        </div>
+
+        {inboxQuery.error !== null && inboxQuery.data === null ? (
+          <Alert variant="error">
+            <AlertTitle>{gt`Could not load inbox`}</AlertTitle>
+            <AlertDescription>
+              <span>{inboxQuery.error}</span>
+              <div>
+                <Button size="xs" variant="outline" onClick={() => inboxQuery.refresh()}>
+                  <RefreshCwIcon />
+                  {gt`Retry`}
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : inboxQuery.data === null ? (
+          <div
+            className="flex items-center gap-2 rounded-xl border bg-card p-6 text-sm text-muted-foreground"
+            role="status"
+          >
+            <Spinner className="size-4" />
+            <span>{gt`Loading inbox…`}</span>
+          </div>
+        ) : inboxItems.length === 0 ? (
+          <div className="rounded-xl border bg-card p-6">
+            <Empty size="compact">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <InboxIcon />
+                </EmptyMedia>
+                <EmptyTitle>{gt`Inbox is empty`}</EmptyTitle>
+                <EmptyDescription>
+                  {gt`Scheduled cron deliveries waiting for your follow-up will appear here.`}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {inboxItems.map((item) => {
+              const deliveredLabel = formatPersonalTimestamp(item.deliveredAt);
+              const draft = replyDrafts[item.sessionId] ?? "";
+              const isMarking = busyInboxId === item.sessionId;
+              const isContinuing = continuingInboxId === item.sessionId;
+              return (
+                <div
+                  key={item.sessionId}
+                  className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {item.jobName || item.jobId || gt`Inbox delivery`}
+                        </span>
+                        {item.unread ? (
+                          <Badge size="sm" variant="info">
+                            {gt`Unread`}
+                          </Badge>
+                        ) : null}
+                        {item.running ? (
+                          <Badge size="sm" variant="warning">
+                            {gt`Running`}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {deliveredLabel ? (
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {deliveredLabel}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    {canOperate ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={isMarking}
+                        onClick={() => void handleToggleInboxRead(item)}
+                      >
+                        {item.unread ? <CheckCheckIcon /> : <MailOpenIcon />}
+                        <span>{item.unread ? gt`Mark read` : gt`Mark unread`}</span>
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {item.preview ? (
+                    <p className="whitespace-pre-wrap text-sm text-foreground/90">{item.preview}</p>
+                  ) : null}
+
+                  {canOperate ? (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                      <Input
+                        value={draft}
+                        disabled={isContinuing}
+                        placeholder={gt`Reply to continue in a thread…`}
+                        onChange={(event) =>
+                          setReplyDrafts((current) => ({
+                            ...current,
+                            [item.sessionId]: event.target.value,
+                          }))
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && !event.shiftKey) {
+                            event.preventDefault();
+                            void handleContinueInbox(item);
+                          }
+                        }}
+                        className="flex-1"
+                      />
+                      <Button
+                        size="sm"
+                        disabled={isContinuing || !draft.trim()}
+                        onClick={() => void handleContinueInbox(item)}
+                      >
+                        {isContinuing ? <Spinner className="size-3.5" /> : <SendIcon />}
+                        <span>{isContinuing ? gt`Opening…` : gt`Reply & open`}</span>
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

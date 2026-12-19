@@ -772,6 +772,10 @@
     "./threadDomain": {
       "types": "./src/threadDomain.ts",
       "import": "./src/threadDomain.ts"
+    },
+    "./hermesRoom": {
+      "types": "./src/hermesRoom.ts",
+      "import": "./src/hermesRoom.ts"
     }
   },
   "scripts": {

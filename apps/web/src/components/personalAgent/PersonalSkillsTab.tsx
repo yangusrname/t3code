@@ -60,12 +60,14 @@ function sourceBadgeVariant(source: PersonalSkillSource): "info" | "secondary" |
 
 function SkillDetailPane({
   environmentId,
+  profileId,
   skillId,
   canOperate,
   onSkillsChanged,
   onRequestUninstall,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
   readonly skillId: string;
   readonly canOperate: boolean;
   readonly onSkillsChanged: () => void;
@@ -77,7 +79,7 @@ function SkillDetailPane({
   const detailQuery = useEnvironmentQuery(
     serverEnvironment.personalAgentSkillDetail({
       environmentId,
-      input: { id: skillId },
+      input: { ...(profileId ? { profileId } : {}), id: skillId },
     }),
   );
   const saveSkill = useAtomCommand(serverEnvironment.savePersonalAgentSkill, {
@@ -166,6 +168,7 @@ function SkillDetailPane({
     const result = await setSkillLock({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         id: detail.id,
         locked: nextLocked,
       },
@@ -197,6 +200,7 @@ function SkillDetailPane({
     const result = await saveSkill({
       environmentId,
       input: {
+        ...(profileId ? { profileId } : {}),
         id: detail.id,
         content: draftContent,
         expectedEtag: loadedEtag ?? detail.etag,
@@ -380,7 +384,13 @@ function SkillDetailPane({
   );
 }
 
-export function PersonalSkillsTab({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function PersonalSkillsTab({
+  environmentId,
+  profileId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly profileId?: string | undefined;
+}) {
   const gt = useGT();
   const m = useMessages();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -389,7 +399,10 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
     serverEnvironment.personalAgentHubOverview({ environmentId, input: {} }),
   );
   const skillsQuery = useEnvironmentQuery(
-    serverEnvironment.personalAgentSkills({ environmentId, input: {} }),
+    serverEnvironment.personalAgentSkills({
+      environmentId,
+      input: profileId ? { profileId } : {},
+    }),
   );
   const toggleSkill = useAtomCommand(serverEnvironment.togglePersonalAgentSkill, {
     reportFailure: false,
@@ -420,7 +433,7 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
     setUninstalling(true);
     const result = await uninstallSkill({
       environmentId,
-      input: { name: target.name },
+      input: { ...(profileId ? { profileId } : {}), name: target.name },
     });
     setUninstalling(false);
 
@@ -497,7 +510,7 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
     setBusySkillId(skill.id);
     const result = await toggleSkill({
       environmentId,
-      input: { id: skill.id, enabled },
+      input: { ...(profileId ? { profileId } : {}), id: skill.id, enabled },
     });
     setBusySkillId(null);
     if (result._tag !== "Success") {
@@ -524,7 +537,7 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
     setBusySkillId(skill.id);
     const result = await setSkillLock({
       environmentId,
-      input: { id: skill.id, locked: nextLocked },
+      input: { ...(profileId ? { profileId } : {}), id: skill.id, locked: nextLocked },
     });
     setBusySkillId(null);
     if (result._tag !== "Success") {
@@ -597,6 +610,7 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
       {subTab === "hub" ? (
         <PersonalSkillsHubPanel
           environmentId={environmentId}
+          profileId={profileId}
           canOperate={canOperate}
           supportsSkillHub={supportsSkillHub}
           overviewLoading={overviewLoading}
@@ -798,6 +812,7 @@ export function PersonalSkillsTab({ environmentId }: { readonly environmentId: E
                 <SkillDetailPane
                   key={selectedSkillId}
                   environmentId={environmentId}
+                  profileId={profileId}
                   skillId={selectedSkillId}
                   canOperate={canOperate}
                   onSkillsChanged={() => skillsQuery.refresh()}

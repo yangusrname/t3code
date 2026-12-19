@@ -31,6 +31,7 @@ export const Route = createFileRoute("/_chat/personal-agent")({
   validateSearch: (raw: Record<string, unknown>): PersonalAgentHubSearch => ({
     env: sliceParam(raw.env),
     tab: parsePersonalAgentHubTab(raw.tab),
+    profile: sliceParam(raw.profile),
   }),
   component: PersonalAgentHubPage,
 });

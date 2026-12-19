@@ -262,12 +262,18 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly environmentId: EnvironmentId;
     readonly initialTab?:
       | "overview"
+      | "profiles"
       | "soul"
       | "memory"
       | "files"
       | "skills"
       | "automations"
       | "devices";
+  };
+  HermesRoom: {
+    readonly environmentId: EnvironmentId;
+    readonly roomId: string;
+    readonly title?: string;
   };
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */
