@@ -5,6 +5,7 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveProjectScripts, settleProjectScript } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { classifyThreadDomain } from "@t3tools/shared/threadDomain";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
@@ -246,6 +247,20 @@ export function isAutoSettlementCandidate(
 
 export const isSnoozed = ProjectionStore.isSnoozed;
 
+export function isPersonalAutoSettlementExempt(
+  thread: Pick<ProjectionStore.ProjectionSettlementCandidate, "id" | "projectId">,
+  settings: Pick<import("@t3tools/contracts").ServerSettings, "personalAgent">,
+): boolean {
+  return (
+    classifyThreadDomain({
+      threadId: thread.id,
+      projectId: thread.projectId,
+      personalProjectId: settings.personalAgent.projectId,
+      personalThreadId: settings.personalAgent.threadId,
+    }) === "personal"
+  );
+}
+
 /**
  * Another open thread in the worktree may still need what a settle script tears down, so only the
  * last one to leave runs it. Children that leave cleanup to a parent there, archived or not, don't
@@ -443,10 +458,11 @@ export const make = Effect.gen(function* () {
           return null;
         }
         // thread.auto-settle does not recheck settings, so read them per decision; reads are cached.
-        const currentSettings = resolveProjectSettings(
-          yield* settingsService.getSettings,
-          thread.projectId,
-        ).settings;
+        const latestSettings = yield* settingsService.getSettings;
+        if (isPersonalAutoSettlementExempt(thread, latestSettings)) {
+          return thread;
+        }
+        const currentSettings = resolveProjectSettings(latestSettings, thread.projectId).settings;
         const decisionNow = yield* DateTime.now;
         const settledAt = resolveAutoSettlementAt({
           thread,
@@ -486,6 +502,9 @@ export const make = Effect.gen(function* () {
     const lookupCandidates = (yield* Effect.forEach(
       candidates,
       (thread) => {
+        if (isPersonalAutoSettlementExempt(thread, settings)) {
+          return Effect.succeed(null);
+        }
         if (settlesWithoutTimer(thread)) return settleThread(thread, null);
         const projectSettings = resolveProjectSettings(settings, thread.projectId).settings;
         // Skip no-op decisions; actual settlement still reads fresh settings before dispatch.
@@ -603,6 +622,7 @@ export const make = Effect.gen(function* () {
       const currentSettings = yield* settingsService.getSettings;
       const decisionNow = yield* DateTime.now;
       return group.some((thread) => {
+        if (isPersonalAutoSettlementExempt(thread, currentSettings)) return false;
         const { settings } = resolveProjectSettings(currentSettings, thread.projectId);
         return (
           resolveAutoSettlementAt({

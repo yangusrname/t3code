@@ -5,6 +5,10 @@
   "exports": {
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
+    "./fcm": {
+      "types": "./src/fcm.ts",
+      "import": "./src/fcm.ts"
+    },
     "./formatBytes": {
       "types": "./src/formatBytes.ts",
       "import": "./src/formatBytes.ts"
@@ -769,6 +773,18 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./threadDomain": {
+      "types": "./src/threadDomain.ts",
+      "import": "./src/threadDomain.ts"
+    },
+    "./hermesRoom": {
+      "types": "./src/hermesRoom.ts",
+      "import": "./src/hermesRoom.ts"
+    },
+    "./controlTower": {
+      "types": "./src/controlTower.ts",
+      "import": "./src/controlTower.ts"
     }
   },
   "scripts": {

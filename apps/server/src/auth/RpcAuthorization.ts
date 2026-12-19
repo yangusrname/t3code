@@ -6,6 +6,8 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  ControlTowerRespondInput,
+  ControlTowerSteerInput,
   ServerSettingsPatch,
   ProviderInstanceMutation,
   requiredScopesForServerSettingsPatch,
@@ -103,6 +105,27 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetStorageCleanupReport]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetDatabaseStorage]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetHubOverview]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetSoul]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetMemory]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListFiles]: AuthFilesystemReadScope,
+  [WS_METHODS.personalAgentListThreadDeliverables]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListSkills]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetSkill]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListAutomations]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListInbox]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentListBriefings]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentGetHostTasks]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentSearchSkillHub]: AuthOrchestrationReadScope,
+  [WS_METHODS.personalAgentScanSkillHub]: AuthOrchestrationReadScope,
+  [WS_METHODS.hermesListProfiles]: AuthOrchestrationReadScope,
+  [WS_METHODS.hermesGetDelegationRouting]: AuthOrchestrationReadScope,
+  [WS_METHODS.hermesListRooms]: AuthOrchestrationReadScope,
+  [WS_METHODS.hermesGetRoomLog]: AuthOrchestrationReadScope,
+  [WS_METHODS.controlTowerGetSnapshot]: AuthOrchestrationReadScope,
+  [WS_METHODS.controlTowerGetSubagentTail]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneDeviceListDevices]: AuthOrchestrationReadScope,
+  [WS_METHODS.phoneDeviceListAuditLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.toolsList]: AuthOrchestrationReadScope,
   // Other agents' configs can name private URLs and commands; only someone who manages agents sees them.
   [WS_METHODS.toolsAgentMcpServers]: AuthProvidersManageScope,
@@ -308,12 +331,20 @@ const requiredScopesForSettingsUpdate = (payload: unknown) => {
 const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerInput);
+const decodeControlTowerRespond = Schema.decodeUnknownSync(Schema.toType(ControlTowerRespondInput));
+const decodeControlTowerSteer = Schema.decodeUnknownSync(Schema.toType(ControlTowerSteerInput));
 
 /**
  * A queued edit that omits `attachments` keeps the queued ones, which a payload cannot show;
  * ThreadMessageIntake.dispatchCommand decides that case.
  */
 const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean => {
+  if (method === WS_METHODS.controlTowerSteerAgent) {
+    const input = decodeControlTowerSteer(payload);
+    return (
+      input.target === "t3_thread" && isProviderSignOutPrompt({ text: input.text, attachments: [] })
+    );
+  }
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
     const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
     return message !== undefined && isProviderSignOutPrompt(message);
@@ -348,6 +379,7 @@ const requiredScopesForRpcCall = (
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||
       resource._tag === "draft-workspace-file" ||
+      resource._tag === "personal-file" ||
       (resource._tag === "native-app-icon" && resource.app._tag === "app-path")
         ? AuthFilesystemReadScope
         : AuthOrchestrationReadScope,
@@ -370,6 +402,12 @@ const requiredScopesForRpcCall = (
     decodeSecretRequestAnswer(payload).answer.type === "reference"
   ) {
     return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  }
+  if (method === WS_METHODS.controlTowerRespondNeedsYou) {
+    const input = decodeControlTowerRespond(payload);
+    if (input.kind === "t3_secret_request" && input.answer.type === "reference") {
+      return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+    }
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));

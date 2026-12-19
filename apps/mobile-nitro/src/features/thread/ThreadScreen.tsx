@@ -52,6 +52,7 @@ import {
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   AuthOrchestrationOperateScope,
+  isHermesProviderInstance,
   isProviderNativeSubagentThread,
   type RunId,
   type ScopedThreadRef,
@@ -60,6 +61,7 @@ import {
 import { imageMimeType } from "@t3tools/shared/image";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
+import { classifyThreadDomain, resolveThreadDomainChrome } from "@t3tools/shared/threadDomain";
 import { videoMimeType } from "@t3tools/shared/video";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -116,6 +118,7 @@ import {
 import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
+import { Button } from "../../ui/Button.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { appearanceTypographyAtom } from "../../ui/fonts.ts";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
@@ -446,6 +449,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const canUseInspector = useCanUseInspectorSheet() && inspectorPreview === undefined;
   const split = useOptionalSplitView();
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
+  const [externalReadOnlyDismissed, setExternalReadOnlyDismissed] = useState(false);
+  const externalReadOnlyLocked = params.readOnlyWhileRunning === true && !externalReadOnlyDismissed;
   const [inspectorTerminalId, setInspectorTerminalId] = useState<string | undefined>(undefined);
   const [previewTarget, setPreviewTarget] = useState<ThreadInspectorPreviewTarget | null>(null);
   const environmentLabel = useAtomValue(
@@ -551,14 +556,52 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const hostPressure = useThreadHostPressureNote(environmentId, threadId);
 
   const { cwd } = useThreadWorkspace(threadRef);
+  const threadServerConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const gitMenu = useThreadGitMenu({
+    threadRef,
+    projection,
+    navigation,
+    ...(canUseInspector
+      ? {
+          ...(canUseInspectorColumn ? { onOpenReview: () => openInspectorMode("review") } : {}),
+          onOpenGitOverview: () => openInspectorMode("git"),
+        }
+      : {}),
+  });
+  const isHermesProvider = isHermesProviderInstance(
+    shell?.providerInstanceId != null
+      ? threadServerConfig?.settings.providerInstances[shell.providerInstanceId]
+      : undefined,
+  );
+  const threadDomain = classifyThreadDomain({
+    threadId,
+    projectId,
+    personalProjectId: threadServerConfig?.settings.personalAgent.projectId ?? null,
+    personalThreadId: threadServerConfig?.settings.personalAgent.threadId ?? null,
+    providerInstanceId: shell?.providerInstanceId ?? null,
+    isHermesProvider,
+  });
+  const domainChrome = resolveThreadDomainChrome({
+    domain: threadDomain,
+    knownIsGitRepo: gitMenu.knownIsGitRepo,
+  });
   const activeInspectorMode: ThreadInspectorMode = (() => {
     if (chosenInspectorMode !== null) {
-      if (chosenInspectorMode === "files" && cwd === null) return "git";
+      if (chosenInspectorMode === "files" && cwd === null) {
+        return domainChrome.showGitControls ? "git" : "files";
+      }
+      if (
+        (chosenInspectorMode === "git" || chosenInspectorMode === "review") &&
+        !domainChrome.showGitControls
+      ) {
+        return "files";
+      }
       if (chosenInspectorMode === "preview" && previewTarget === null) {
-        return cwd === null ? "git" : "files";
+        return cwd === null && domainChrome.showGitControls ? "git" : "files";
       }
       return chosenInspectorMode;
     }
+    if (!domainChrome.showGitControls) return "files";
     return cwd === null ? "git" : "files";
   })();
 
@@ -627,17 +670,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     return false;
   });
 
-  const gitMenu = useThreadGitMenu({
-    threadRef,
-    projection,
-    navigation,
-    ...(canUseInspector
-      ? {
-          ...(canUseInspectorColumn ? { onOpenReview: () => openInspectorMode("review") } : {}),
-          onOpenGitOverview: () => openInspectorMode("git"),
-        }
-      : {}),
-  });
   const terminalMenuItems = useThreadTerminalMenu({
     threadRef,
     navigation,
@@ -701,7 +733,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
   const backgroundTasks = shell?.pendingBackgroundTasks ?? [];
-  const hasComposer = !isProviderSubagent && !handoffClosesComposer;
+  const hasComposer = !isProviderSubagent && !handoffClosesComposer && !externalReadOnlyLocked;
   // Work waiting on the user always shows its own line; the toggle is for the rest.
   const canShowBackground =
     hasComposer && backgroundTasks.some((task) => task.needsUserAction !== true);
@@ -865,40 +897,44 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   ),
                 },
               ]),
-          {
-            key: "git",
-            title: m(msg({ context: "screen title" })`Git`),
-            render: () => (
-              <GitOverviewScreen
-                inspector={{
-                  environmentId,
-                  threadId,
-                  onReviewChanges: () => {
-                    if (canUseInspectorColumn) {
-                      openInspectorMode("review");
-                    } else {
-                      navigation.push("ThreadReview", { environmentId, threadId });
-                    }
-                  },
-                }}
-              />
-            ),
-          },
-          {
-            key: "review",
-            title: m(msg({ context: "screen title, thread code review" })`Review`),
-            render: () => (
-              <ThreadReviewScreen
-                inspector={{
-                  environmentId,
-                  threadId,
-                  onMaximize: () => {
-                    navigation.push("ThreadReview", { environmentId, threadId });
-                  },
-                }}
-              />
-            ),
-          },
+          ...(domainChrome.showGitControls
+            ? [
+                {
+                  key: "git",
+                  title: m(msg({ context: "screen title" })`Git`),
+                  render: () => (
+                    <GitOverviewScreen
+                      inspector={{
+                        environmentId,
+                        threadId,
+                        onReviewChanges: () => {
+                          if (canUseInspectorColumn) {
+                            openInspectorMode("review");
+                          } else {
+                            navigation.push("ThreadReview", { environmentId, threadId });
+                          }
+                        },
+                      }}
+                    />
+                  ),
+                },
+                {
+                  key: "review",
+                  title: m(msg({ context: "screen title, thread code review" })`Review`),
+                  render: () => (
+                    <ThreadReviewScreen
+                      inspector={{
+                        environmentId,
+                        threadId,
+                        onMaximize: () => {
+                          navigation.push("ThreadReview", { environmentId, threadId });
+                        },
+                      }}
+                    />
+                  ),
+                },
+              ]
+            : []),
           {
             key: "terminal",
             title: m(msg({ context: "screen title" })`Terminal`),
@@ -1064,6 +1100,108 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ],
       };
 
+  const openPersonalHub = () => {
+    navigation.push("PersonalAgentHub", { environmentId });
+  };
+  const showPersonalDeliverables = async () => {
+    const atom = serverEnvironment.personalAgentThreadDeliverables({
+      environmentId,
+      input: { threadId },
+    });
+    const result = await executeAtomQuery(appAtomRegistry, atom, {
+      label: atom.label?.[0] ?? "personal-agent-deliverables",
+      reportFailure: false,
+    });
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        void showAlert(
+          mNow(msg("Deliverables")),
+          errorDisplayMessage(squashAtomCommandFailure(result), mNow) ??
+            mNow(msg("Could not load deliverables.")),
+        );
+      }
+      return;
+    }
+    const deliverables = result.value.items;
+    if (deliverables.length === 0) {
+      void showAlert(
+        mNow(msg("Deliverables")),
+        mNow(msg("No deliverables found in this thread yet.")),
+      );
+      return;
+    }
+    const summary = deliverables.map((item) => `• ${item.name} (${item.path})`).join("\n");
+    void showAlert(mNow(msg("Deliverables")), summary);
+  };
+  const distillPersonalThread = async () => {
+    const scanned = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.distillPersonalAgentThreadToMemory,
+      { environmentId, input: { threadId } },
+      { reportFailure: false },
+    );
+    if (scanned._tag !== "Success") {
+      if (!isAtomCommandInterrupted(scanned)) {
+        void showAlert(
+          mNow(msg("Distill to memory")),
+          errorDisplayMessage(squashAtomCommandFailure(scanned), mNow) ??
+            mNow(msg("Could not extract memory candidates.")),
+        );
+      }
+      return;
+    }
+    const candidates = scanned.value.candidates;
+    if (candidates.length === 0) {
+      void showAlert(
+        mNow(msg("Distill to memory")),
+        mNow(msg("No new memory candidates were detected in recent messages.")),
+      );
+      return;
+    }
+    const preview = candidates
+      .map((entry) => `• [${entry.scope === "memory" ? "MEMORY.md" : "USER.md"}] ${entry.content}`)
+      .join("\n");
+    const confirmed = await confirm({
+      title: mNow(msg("Distill thread to memory")),
+      message: preview,
+      confirmText: mNow(
+        msg`${plural({ count: candidates.length }, { one: part`Save ${{ count: candidates.length }} entry`, other: part`Save ${{ count: candidates.length }} entries` })}`,
+      ),
+    });
+    if (!confirmed) return;
+    const applied = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.distillPersonalAgentThreadToMemory,
+      {
+        environmentId,
+        input: {
+          threadId,
+          applyEntries: candidates.map((entry) => ({
+            scope: entry.scope,
+            content: entry.content,
+          })),
+        },
+      },
+      { reportFailure: false },
+    );
+    if (applied._tag !== "Success") {
+      if (!isAtomCommandInterrupted(applied)) {
+        void showAlert(
+          mNow(msg("Distill to memory")),
+          errorDisplayMessage(squashAtomCommandFailure(applied), mNow) ??
+            mNow(msg("Failed to save memory entries.")),
+        );
+      }
+      return;
+    }
+    void showAlert(
+      mNow(msg("Saved to memory")),
+      mNow(
+        msg`${plural({ count: applied.value.appliedCount }, { one: part`Saved ${{ count: applied.value.appliedCount }} memory entry.`, other: part`Saved ${{ count: applied.value.appliedCount }} memory entries.` })}`,
+      ),
+    );
+  };
+
   // apps/mobile shows these beside its floating working control; here they are header buttons.
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
@@ -1084,6 +1222,25 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             systemImage: "arrow.up.left.and.arrow.down.right",
           },
         ]),
+    ...(domainChrome.showPersonalActions && inspectorPreview === undefined
+      ? [
+          {
+            id: "personal-hub",
+            title: m(msg("Hub")),
+            systemImage: "slider.horizontal.3",
+          },
+          {
+            id: "personal-deliverables",
+            title: m(msg("Deliverables")),
+            systemImage: "shippingbox",
+          },
+          {
+            id: "personal-distill",
+            title: m(msg("Distill to memory")),
+            systemImage: "brain",
+          },
+        ]
+      : []),
     ...(hostPressure === null
       ? []
       : [
@@ -1121,11 +1278,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           { id: "files", title: m(msg("Files")), systemImage: "folder" },
           ...(Platform.OS === "android"
             ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
+                ...(domainChrome.showGitControls
+                  ? [
+                      {
+                        id: "git",
+                        title: m(msg({ context: "screen title" })`Git`),
+                        systemImage: "arrow.triangle.branch",
+                      },
+                    ]
+                  : []),
                 {
                   id: "terminal",
                   title: m(msg({ context: "screen title" })`Terminal`),
@@ -1176,7 +1337,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const title = shell?.title ?? params.title;
   // A running git action shows here, like apps/mobile's progress toast.
   const subtitle =
-    gitMenu.busy ??
+    (domainChrome.showGitControls ? gitMenu.busy : null) ??
     (syncingMessages
       ? m(msg("Syncing messages…"))
       : environmentLabel !== undefined
@@ -1317,12 +1478,25 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             ? { menu: { title: m(msg("More actions")), items: activityMenuItems } }
             : {
                 menus: [
-                  {
-                    id: "git",
-                    title: gitMenu.title,
-                    icon: "point.topleft.down.curvedto.point.bottomright.up",
-                    items: [...gitMenu.items, ...threadMenuItems],
-                  },
+                  ...(domainChrome.showGitControls
+                    ? [
+                        {
+                          id: "git",
+                          title: gitMenu.title,
+                          icon: "point.topleft.down.curvedto.point.bottomright.up",
+                          items: [...gitMenu.items, ...threadMenuItems],
+                        },
+                      ]
+                    : threadMenuItems.length > 0
+                      ? [
+                          {
+                            id: "thread-more",
+                            title: m(msg("More actions")),
+                            icon: "ellipsis",
+                            items: threadMenuItems,
+                          },
+                        ]
+                      : []),
                   ...(terminalMenuItems.length === 0
                     ? []
                     : [
@@ -1345,6 +1519,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                       inspectorPreview?.onBackToAgents?.();
                     } else if (id === "maximize") {
                       inspectorPreview?.onMaximize();
+                    } else if (id === "personal-hub") {
+                      openPersonalHub();
+                    } else if (id === "personal-deliverables") {
+                      void showPersonalDeliverables();
+                    } else if (id === "personal-distill") {
+                      void distillPersonalThread();
                     } else if (id === "host-pressure" && hostPressure !== null) {
                       showThreadHostPressureNote(hostPressure);
                     } else if (id === "devices") {
@@ -1448,6 +1628,33 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             }}
           >
             <ThreadHandoffCard thread={shell} />
+          </View>
+        ) : externalReadOnlyLocked ? (
+          <View
+            layout={{
+              position: "absolute",
+              left: contentSides.left + 12,
+              right: contentSides.right + 12,
+              bottom: insets.bottom + 8,
+              padding: 12,
+              gap: 8,
+              borderWidth: 1,
+            }}
+            style={{
+              background: theme.card,
+              borderColor: theme.warning,
+              cornerRadius: 12,
+            }}
+          >
+            <Text fontSize={13} fontWeight="semibold" color={theme.foreground}>
+              {m(msg("Read-only observation mode: external CLI session is still running"))}
+            </Text>
+            <Button
+              label={m(msg("Unlock"))}
+              tone="secondary"
+              compact
+              onPress={() => setExternalReadOnlyDismissed(true)}
+            />
           </View>
         ) : (
           <Composer
@@ -2083,7 +2290,7 @@ function EmptyThreadPlaceholder(props: { readonly left: number; readonly right: 
         numberOfLines={0}
         layout={{ maxWidth: 320 }}
       >
-        {m(msg("Ask the agent to inspect the repo, run a command, or continue the active thread."))}
+        {m(msg("Send a message to start this conversation."))}
       </Text>
     </View>
   );

@@ -1315,10 +1315,12 @@ function ThreadListRowView(props: ThreadRowData) {
         context.onStartMultiSelect(thread);
         return;
       case "new-thread-on-branch":
-        beginNewChat();
-        updateNewChat({
+        beginNewChat({
+          domain: "coding",
           environmentId: thread.environmentId,
           projectId: thread.projectId,
+        });
+        updateNewChat({
           workspaceMode: thread.worktreePath == null ? "local" : "worktree",
           baseBranch: thread.branch,
         });

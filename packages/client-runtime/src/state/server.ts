@@ -1505,6 +1505,369 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverPrepareTriage,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    ensurePersonalAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:ensure-personal-agent",
+      tag: WS_METHODS.personalAgentEnsure,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    ensurePersonalAgentWorkspace: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:ensure-personal-agent-workspace",
+      tag: WS_METHODS.personalAgentEnsureWorkspace,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    rolloverPersonalAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:rollover-personal-agent",
+      tag: WS_METHODS.personalAgentRollover,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    selectPersonalAgentThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:select-personal-agent-thread",
+      tag: WS_METHODS.personalAgentSelectThread,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    personalAgentHubOverview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-hub-overview",
+      tag: WS_METHODS.personalAgentGetHubOverview,
+      staleTimeMs: 5_000,
+    }),
+    getPersonalAgentHubOverview: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-hub-overview",
+      tag: WS_METHODS.personalAgentGetHubOverview,
+    }),
+    updatePersonalAgentSettings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-personal-agent-settings",
+      tag: WS_METHODS.personalAgentUpdateSettings,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    personalAgentSoul: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-soul",
+      tag: WS_METHODS.personalAgentGetSoul,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentSoul: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-soul",
+      tag: WS_METHODS.personalAgentGetSoul,
+    }),
+    savePersonalAgentSoul: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-personal-agent-soul",
+      tag: WS_METHODS.personalAgentSaveSoul,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    restorePersonalAgentSoulBackup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:restore-personal-agent-soul-backup",
+      tag: WS_METHODS.personalAgentRestoreSoulBackup,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    personalAgentMemory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-memory",
+      tag: WS_METHODS.personalAgentGetMemory,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-memory",
+      tag: WS_METHODS.personalAgentGetMemory,
+    }),
+    savePersonalAgentMemoryDocument: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-personal-agent-memory-document",
+      tag: WS_METHODS.personalAgentSaveMemoryDocument,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    upsertPersonalAgentMemoryEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:upsert-personal-agent-memory-entry",
+      tag: WS_METHODS.personalAgentUpsertMemoryEntry,
+    }),
+    deletePersonalAgentMemoryEntry: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:delete-personal-agent-memory-entry",
+      tag: WS_METHODS.personalAgentDeleteMemoryEntry,
+    }),
+    distillPersonalAgentThreadToMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:distill-personal-agent-thread-to-memory",
+      tag: WS_METHODS.personalAgentDistillThreadToMemory,
+    }),
+    personalAgentFiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-files",
+      tag: WS_METHODS.personalAgentListFiles,
+      staleTimeMs: 0,
+    }),
+    listPersonalAgentFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-files",
+      tag: WS_METHODS.personalAgentListFiles,
+    }),
+    personalAgentThreadDeliverables: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-thread-deliverables",
+      tag: WS_METHODS.personalAgentListThreadDeliverables,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentThreadDeliverables: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-thread-deliverables",
+      tag: WS_METHODS.personalAgentListThreadDeliverables,
+    }),
+    personalAgentSkills: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-skills",
+      tag: WS_METHODS.personalAgentListSkills,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentSkills: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-skills",
+      tag: WS_METHODS.personalAgentListSkills,
+    }),
+    personalAgentSkillDetail: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-skill-detail",
+      tag: WS_METHODS.personalAgentGetSkill,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-skill",
+      tag: WS_METHODS.personalAgentGetSkill,
+    }),
+    togglePersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:toggle-personal-agent-skill",
+      tag: WS_METHODS.personalAgentToggleSkill,
+    }),
+    savePersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:save-personal-agent-skill",
+      tag: WS_METHODS.personalAgentSaveSkill,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    setPersonalAgentSkillLock: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-personal-agent-skill-lock",
+      tag: WS_METHODS.personalAgentSetSkillLock,
+    }),
+    personalAgentAutomations: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-automations",
+      tag: WS_METHODS.personalAgentListAutomations,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentAutomations: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-automations",
+      tag: WS_METHODS.personalAgentListAutomations,
+    }),
+    upsertPersonalAgentHermesCron: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:upsert-personal-agent-hermes-cron",
+      tag: WS_METHODS.personalAgentUpsertHermesCron,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    togglePersonalAgentHermesCron: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:toggle-personal-agent-hermes-cron",
+      tag: WS_METHODS.personalAgentToggleHermesCron,
+    }),
+    runPersonalAgentHermesCronNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:run-personal-agent-hermes-cron-now",
+      tag: WS_METHODS.personalAgentRunHermesCronNow,
+    }),
+    deletePersonalAgentHermesCron: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:delete-personal-agent-hermes-cron",
+      tag: WS_METHODS.personalAgentDeleteHermesCron,
+    }),
+    personalAgentInbox: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-inbox",
+      tag: WS_METHODS.personalAgentListInbox,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentInbox: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-inbox",
+      tag: WS_METHODS.personalAgentListInbox,
+    }),
+    markPersonalAgentInboxRead: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:mark-personal-agent-inbox-read",
+      tag: WS_METHODS.personalAgentMarkInboxRead,
+    }),
+    continuePersonalAgentInboxItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:continue-personal-agent-inbox-item",
+      tag: WS_METHODS.personalAgentContinueInboxItem,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    personalAgentBriefings: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-briefings",
+      tag: WS_METHODS.personalAgentListBriefings,
+      staleTimeMs: 5_000,
+    }),
+    listPersonalAgentBriefings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-personal-agent-briefings",
+      tag: WS_METHODS.personalAgentListBriefings,
+    }),
+    personalAgentHostTasks: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:personal-agent-host-tasks",
+      tag: WS_METHODS.personalAgentGetHostTasks,
+      staleTimeMs: 0,
+    }),
+    getPersonalAgentHostTasks: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-personal-agent-host-tasks",
+      tag: WS_METHODS.personalAgentGetHostTasks,
+    }),
+    searchPersonalAgentSkillHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:search-personal-agent-skill-hub",
+      tag: WS_METHODS.personalAgentSearchSkillHub,
+    }),
+    scanPersonalAgentSkillHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:scan-personal-agent-skill-hub",
+      tag: WS_METHODS.personalAgentScanSkillHub,
+    }),
+    installPersonalAgentSkillHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:install-personal-agent-skill-hub",
+      tag: WS_METHODS.personalAgentInstallSkillHub,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    uninstallPersonalAgentSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:uninstall-personal-agent-skill",
+      tag: WS_METHODS.personalAgentUninstallSkill,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    hermesProfiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-profiles",
+      tag: WS_METHODS.hermesListProfiles,
+      staleTimeMs: 5_000,
+    }),
+    listHermesProfiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-hermes-profiles",
+      tag: WS_METHODS.hermesListProfiles,
+    }),
+    createHermesProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:create-hermes-profile",
+      tag: WS_METHODS.hermesCreateProfile,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    hermesDelegationRouting: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-delegation-routing",
+      tag: WS_METHODS.hermesGetDelegationRouting,
+      staleTimeMs: 5_000,
+    }),
+    getHermesDelegationRouting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-hermes-delegation-routing",
+      tag: WS_METHODS.hermesGetDelegationRouting,
+    }),
+    updateHermesDelegationRouting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-hermes-delegation-routing",
+      tag: WS_METHODS.hermesUpdateDelegationRouting,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    hermesRooms: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-rooms",
+      tag: WS_METHODS.hermesListRooms,
+      staleTimeMs: 3_000,
+    }),
+    listHermesRooms: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-hermes-rooms",
+      tag: WS_METHODS.hermesListRooms,
+    }),
+    createHermesRoom: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:create-hermes-room",
+      tag: WS_METHODS.hermesCreateRoom,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    hermesRoomLog: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-room-log",
+      tag: WS_METHODS.hermesGetRoomLog,
+      staleTimeMs: 0,
+    }),
+    getHermesRoomLog: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-hermes-room-log",
+      tag: WS_METHODS.hermesGetRoomLog,
+    }),
+    sendHermesRoomMessage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:send-hermes-room-message",
+      tag: WS_METHODS.hermesSendRoomMessage,
+    }),
+    stopHermesRoom: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:stop-hermes-room",
+      tag: WS_METHODS.hermesStopRoom,
+    }),
+    approveHermesRoom: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:approve-hermes-room",
+      tag: WS_METHODS.hermesApproveRoom,
+    }),
+    controlTowerSnapshot: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:control-tower-snapshot",
+      tag: WS_METHODS.controlTowerGetSnapshot,
+      staleTimeMs: 2_000,
+    }),
+    getControlTowerSnapshot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-control-tower-snapshot",
+      tag: WS_METHODS.controlTowerGetSnapshot,
+    }),
+    respondControlTowerNeedsYou: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:respond-control-tower-needs-you",
+      tag: WS_METHODS.controlTowerRespondNeedsYou,
+    }),
+    getControlTowerSubagentTail: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-control-tower-subagent-tail",
+      tag: WS_METHODS.controlTowerGetSubagentTail,
+    }),
+    steerControlTowerAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:steer-control-tower-agent",
+      tag: WS_METHODS.controlTowerSteerAgent,
+    }),
+    interruptControlTowerAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:interrupt-control-tower-agent",
+      tag: WS_METHODS.controlTowerInterruptAgent,
+    }),
+    adoptControlTowerSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:adopt-control-tower-session",
+      tag: WS_METHODS.controlTowerAdoptSession,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-register",
+      tag: WS_METHODS.directPushRegisterDevice,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    unregisterDirectPushDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-unregister",
+      tag: WS_METHODS.directPushUnregisterDevice,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    getDirectPushStatus: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-status",
+      tag: WS_METHODS.directPushGetStatus,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    setDirectPushServiceAccount: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-service-account",
+      tag: WS_METHODS.directPushSetServiceAccount,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    sendDirectPushTest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-test",
+      tag: WS_METHODS.directPushSendTest,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    registerPhoneDevice: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:phone-device-register",
+      tag: WS_METHODS.phoneDeviceRegister,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    submitPhoneDeviceResult: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:phone-device-submit-result",
+      tag: WS_METHODS.phoneDeviceSubmitResult,
+    }),
+    phoneDeviceRequests: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:phone-device-requests",
+      tag: WS_METHODS.phoneDeviceSubscribeRequests,
+      idleTtlMs: 0,
+    }),
+    phoneDevices: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:phone-devices",
+      tag: WS_METHODS.phoneDeviceListDevices,
+      staleTimeMs: 5_000,
+    }),
+    listPhoneDevices: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-phone-devices",
+      tag: WS_METHODS.phoneDeviceListDevices,
+    }),
+    updatePhoneDeviceGrants: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-phone-device-grants",
+      tag: WS_METHODS.phoneDeviceUpdateGrants,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    phoneDeviceAuditLogs: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:phone-device-audit-logs",
+      tag: WS_METHODS.phoneDeviceListAuditLogs,
+      staleTimeMs: 5_000,
+    }),
+    listPhoneDeviceAuditLogs: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-phone-device-audit-logs",
+      tag: WS_METHODS.phoneDeviceListAuditLogs,
+    }),
     databaseStorage,
     databaseCompactionRecommendations,
     reclaimDatabaseSpace: createEnvironmentRpcCommand(runtime, {

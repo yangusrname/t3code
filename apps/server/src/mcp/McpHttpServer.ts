@@ -81,14 +81,14 @@ import {
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
-import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
-import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
-import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
+import * as PhoneDeviceBridge from "../phoneDevice/PhoneDeviceBridgeService.ts";
+import * as PhoneDeviceHandlers from "./toolkits/phoneDevice/handlers.ts";
+import { PhoneDeviceToolkit } from "./toolkits/phoneDevice/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
@@ -1662,23 +1662,23 @@ const layerHomeWidgetToolkit = Layer.unwrap(
   ),
 );
 
+const layerPhoneDeviceToolkit = Layer.unwrap(
+  Effect.map(
+    Effect.serviceOption(
+      // Registered whenever PhoneDeviceBridgeService is provided in the server runtime.
+      // Leaving it optional avoids breaking lightweight in-process MCP unit tests.
+      PhoneDeviceBridge.PhoneDeviceBridgeService,
+    ),
+    (service) =>
+      Option.isSome(service)
+        ? servedToolkitRegistration(PhoneDeviceToolkit, PhoneDeviceHandlers.layer)
+        : Layer.empty,
+  ),
+);
+
 export const layerProjectRegistration = servedToolkitRegistration(
   ProjectToolkit,
   ProjectHandlers.layer,
-);
-
-// Reports may name any tool this server advertises, read when a report arrives.
-const layerFeedbackToolkit = servedToolkitRegistration(
-  FeedbackToolkit,
-  FeedbackHandlers.layer,
-).pipe(
-  Layer.provide(
-    Layer.unwrap(
-      Effect.map(McpServer.McpServer, (server) =>
-        Feedback.layer(() => server.tools.map(({ tool }) => tool.name)),
-      ),
-    ),
-  ),
 );
 
 export const layerAttachmentToolkit = servedToolkitRegistration(
@@ -1745,10 +1745,10 @@ export const layerTools = Layer.mergeAll(
   layerWorkflowToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
-  layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
+  layerPhoneDeviceToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,

@@ -71,6 +71,7 @@ import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { classifyThreadDomain, resolveThreadDomainChrome } from "@t3tools/shared/threadDomain";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
@@ -102,6 +103,7 @@ import {
   type ResponseContextRecord,
   type ChatFileAttachment,
   type EnvironmentId,
+  isHermesProviderInstance,
   type MessageId,
   type ModelSelection,
   type PreviewAnnotationPayload,
@@ -172,7 +174,7 @@ import {
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
   selectAssistantCitationHref,
@@ -214,6 +216,7 @@ import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
+import { Button } from "./ui/button";
 import { PopoverCreateHandle } from "./ui/popover";
 import {
   selectThreadPanelOpen,
@@ -797,6 +800,8 @@ export default function ChatView(props: ChatViewProps) {
   const clientSettingsHydrated = useClientSettingsHydrated();
   const timestampFormat = settings.timestampFormat;
   const navigate = useNavigate();
+  const routeSearch = useSearch({ strict: false }) as { readonly externalReadOnly?: boolean };
+  const externalReadOnlyLocked = routeSearch.externalReadOnly === true;
   // Selects a quote link's location only: any other navigation would render the outgoing
   // thread once more before the route's params change.
   const routeCitationHref = useLocation({ select: selectAssistantCitationHref });
@@ -2185,7 +2190,23 @@ export default function ChatView(props: ChatViewProps) {
     }
   }, [environmentId, gitStatusCwd, liveIsGitRepo]);
   const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
-  const isGitRepo = knownIsGitRepo ?? true;
+  const isGitRepo = knownIsGitRepo === true;
+  const threadDomain = classifyThreadDomain({
+    threadId: activeThread?.id ?? null,
+    projectId: activeThread?.projectId ?? null,
+    personalProjectId: serverConfig?.settings.personalAgent.projectId ?? null,
+    personalThreadId: serverConfig?.settings.personalAgent.threadId ?? null,
+    providerInstanceId: activeProviderInstanceId,
+    isHermesProvider: isHermesProviderInstance(
+      activeProviderInstanceId !== null
+        ? serverConfig?.settings.providerInstances[activeProviderInstanceId]
+        : undefined,
+    ),
+  });
+  const threadDomainChrome = resolveThreadDomainChrome({
+    domain: threadDomain,
+    knownIsGitRepo,
+  });
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
     isGitRepo ||
@@ -2223,7 +2244,7 @@ export default function ChatView(props: ChatViewProps) {
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-      isGitRepo,
+      isGitRepo: threadDomainChrome.showGitControls,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
   const terminalShortcutLabelOptions = {
@@ -2782,11 +2803,13 @@ export default function ChatView(props: ChatViewProps) {
   const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject, {
     revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
   });
-  const workspaceModesOffered = offersWorkspaceModes({
-    isScratchProject: activeProjectIsScratch,
-    isGitRepo,
-    tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
-  });
+  const workspaceModesOffered =
+    threadDomain === "coding" &&
+    offersWorkspaceModes({
+      isScratchProject: activeProjectIsScratch,
+      isGitRepo: threadDomainChrome.showWorktreeControls,
+      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
+    });
   const rememberedWorktreeRepositories = useRememberedWorktreeRepositories(activeProject ?? null);
   const sendEnvMode = resolveSendEnvMode({
     requestedEnvMode: envMode,
@@ -4157,6 +4180,12 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
+              isPersonalAgentThread={
+                isServerThread &&
+                serverConfig !== null &&
+                serverConfig.settings.personalAgent.enabled &&
+                threadDomainChrome.showPersonalActions
+              }
               activeThreadTitle={activeThread.title}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
@@ -4406,6 +4435,29 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {externalReadOnlyLocked ? (
+                      <div className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+                        <span>
+                          {gt`Read-only observation mode: external CLI session is still running`}
+                        </span>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => {
+                            if (activeThreadId !== null) {
+                              void navigate({
+                                to: "/$environmentId/$threadId",
+                                params: { environmentId, threadId: activeThreadId },
+                                search: {},
+                                replace: true,
+                              });
+                            }
+                          }}
+                        >
+                          {gt`Unlock`}
+                        </Button>
+                      </div>
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -4482,21 +4534,23 @@ export default function ChatView(props: ChatViewProps) {
                                 sendDisabledReason={
                                   !canOperateThread
                                     ? gt`This connection cannot change threads.`
-                                    : ((missingWorkspace && !queuedRunEdit.isEditing
-                                        ? gt`Workspace folder missing`
-                                        : null) ??
-                                      threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                      (isEnvironmentChanging
-                                        ? gt`Preparing machine`
-                                        : isRevertingCheckpoint
-                                          ? gt`Rewinding conversation`
-                                          : feedbackUploading
-                                            ? gt`Sending feedback`
-                                            : threadDetailLoading
-                                              ? gt`Messages loading`
-                                              : worktreeSetupBlocksSend
-                                                ? gt`Preparing worktree`
-                                                : projectCloneSendBlockReason))
+                                    : externalReadOnlyLocked
+                                      ? gt`External CLI session is still running`
+                                      : ((missingWorkspace && !queuedRunEdit.isEditing
+                                          ? gt`Workspace folder missing`
+                                          : null) ??
+                                        threadHandoffSendBlockReason(activeThreadShell, messages) ??
+                                        (isEnvironmentChanging
+                                          ? gt`Preparing machine`
+                                          : isRevertingCheckpoint
+                                            ? gt`Rewinding conversation`
+                                            : feedbackUploading
+                                              ? gt`Sending feedback`
+                                              : threadDetailLoading
+                                                ? gt`Messages loading`
+                                                : worktreeSetupBlocksSend
+                                                  ? gt`Preparing worktree`
+                                                  : projectCloneSendBlockReason))
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 scrollToEndShown={showScrollToBottom && !isThreadFindActive}
@@ -4626,7 +4680,7 @@ export default function ChatView(props: ChatViewProps) {
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
                                   showGitControls={workspaceModesOffered}
-                                  showBranchControls={isGitRepo}
+                                  showBranchControls={threadDomainChrome.showGitControls}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
                                   onEnvModeChange={onEnvModeChangeStable}
                                   startFromOrigin={startFromOrigin}

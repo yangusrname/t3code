@@ -32,7 +32,7 @@ import {
 } from "../../navigation/splitView.ts";
 import { copyText } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { useAssetUrl } from "../../state/assets.ts";
+import { refreshAssetUrl, useAssetUrl } from "../../state/assets.ts";
 import { useFilesystemReadAccess } from "../../state/filesystem.ts";
 import { formatQueryError } from "../../state/forge.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -56,7 +56,12 @@ import { MessageMarkdown } from "../thread/MessageMarkdown.tsx";
 import { AudioFilePreview } from "./AudioFilePreview.tsx";
 import { DelimitedFilePreview } from "./DelimitedFilePreview.tsx";
 import { EpubFilePreview } from "./EpubFilePreview.tsx";
-import { FittedImage, urlMenuItems } from "./FilePreviews.tsx";
+import {
+  FittedImage,
+  shareRemoteFileUrl,
+  shareTextFileContents,
+  urlMenuItems,
+} from "./FilePreviews.tsx";
 import { HtmlFilePreview } from "./HtmlFilePreview.tsx";
 import { ThreadFilesInspectorPane } from "./FilesScreen.tsx";
 import { PdfFilePreview } from "./PdfFilePreview.tsx";
@@ -102,8 +107,17 @@ function workspaceAssetResource(
   threadRef: ScopedThreadRef,
   cwd: string,
   path: string,
+  options?: { readonly disposition?: "attachment" },
 ): AssetResource {
   const kind = filePreviewKind({ name: path });
+  if (options?.disposition === "attachment") {
+    return {
+      _tag: "media-file",
+      threadId: threadRef.threadId,
+      path: resolveWorkspaceFilePath(path, cwd),
+      disposition: "attachment",
+    };
+  }
   return {
     _tag:
       kind === "video" || kind === "audio" || isAbsolutePath(path)
@@ -263,11 +277,7 @@ function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
               icon: "doc.on.doc",
               onPress: () => copyText(props.path),
             },
-            ...urlMenuItems(
-              url,
-              m,
-              props.view === "image" || props.view === "video" ? { name: props.title } : undefined,
-            ),
+            ...urlMenuItems(url, m, { name: props.title }),
           ],
         }}
       />
@@ -315,6 +325,12 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
     previewsHtml ? IDLE_FILE_ATOM : fileAtom,
   );
   const file = AsyncResult.getOrElse(fileResult, () => null);
+  const truncatedAssetUrl = useAssetUrl(
+    threadRef.environmentId,
+    !previewsHtml && file !== null && file.truncated
+      ? workspaceAssetResource(threadRef, cwd, path, { disposition: "attachment" })
+      : null,
+  );
   const delimiter = filePreviewDelimiter({ name: path });
   const table =
     file && delimiter
@@ -461,7 +477,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
       icon: "doc.on.doc",
       onPress: () => copyText(path),
     },
-    ...(previewsHtml ? urlMenuItems(htmlUrl, m) : []),
+    ...(previewsHtml ? urlMenuItems(htmlUrl, m, { name: props.title }) : []),
     ...(file === null
       ? []
       : [
@@ -471,6 +487,39 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
             icon: "doc.on.doc",
             onPress: () => copyText(file.contents),
           },
+          ...(!previewsHtml
+            ? [
+                {
+                  id: "save-or-share",
+                  title: m(msg("Save or share")),
+                  icon: "square.and.arrow.up",
+                  onPress: () => {
+                    if (!file.truncated) {
+                      void shareTextFileContents(file.contents, props.title, m);
+                      return;
+                    }
+                    void (async () => {
+                      const resolvedUrl =
+                        truncatedAssetUrl ??
+                        (await refreshAssetUrl(
+                          threadRef.environmentId,
+                          workspaceAssetResource(threadRef, cwd, path, {
+                            disposition: "attachment",
+                          }),
+                        ));
+                      if (resolvedUrl === null) {
+                        alert(
+                          m(msg("Could not share file")),
+                          m(msg("The file could not be loaded. Reconnect and try again.")),
+                        );
+                        return;
+                      }
+                      await shareRemoteFileUrl(resolvedUrl, props.title, m);
+                    })();
+                  },
+                },
+              ]
+            : []),
         ]),
   ];
   const refresh = () => appAtomRegistry.refresh(fileAtom);

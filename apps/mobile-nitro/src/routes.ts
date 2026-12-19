@@ -2,6 +2,7 @@ import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
 import type {
   AssetResource,
+  ControlTowerSubagentNode,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -69,6 +70,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly threadId: ThreadId;
     readonly title: string;
     readonly subtitle: string;
+    readonly readOnlyWhileRunning?: boolean;
   };
   PullRequest: {
     readonly environmentId: EnvironmentId;
@@ -260,6 +262,27 @@ export type DetailRoutes = AddProjectRoutes & {
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadGroupEdit: ThreadGroup;
   ThreadArrangement: undefined;
+  PersonalAgentHub: {
+    readonly environmentId: EnvironmentId;
+    readonly initialTab?:
+      | "overview"
+      | "profiles"
+      | "soul"
+      | "memory"
+      | "files"
+      | "skills"
+      | "automations"
+      | "devices";
+  };
+  HermesRoom: {
+    readonly environmentId: EnvironmentId;
+    readonly roomId: string;
+    readonly title?: string;
+  };
+  SubagentTail: {
+    readonly environmentId: EnvironmentId;
+    readonly node: ControlTowerSubagentNode;
+  };
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */
   LinkedThread: {
@@ -362,9 +385,9 @@ export type SettingsRoutes = {
   ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;
-  OverflowPullRequests: undefined;
-  OverflowIssues: undefined;
-  OverflowUsage: undefined;
+  OverflowAgents: undefined;
+  OverflowCode: undefined;
+  OverflowHub: undefined;
 };
 
 export type UsageRoutes = {
@@ -377,17 +400,17 @@ export type UsageRoutes = {
   };
 };
 
-/** The Chats, PRs, and Issues tabs' stacks: their root screen, then the details they push. */
+/** The Chats, Agents, and Code tabs' stacks: their root screen, then the details they push. */
 export type TabStackRoutes = {
   Chats: undefined;
-  PullRequestList: undefined;
-  IssueList: undefined;
+  Agents: undefined;
+  Code: undefined;
+  Hub: undefined;
 } & DetailRoutes;
 
 export type TabRoutes = {
   Chats: undefined;
-  PullRequests: undefined;
-  IssuesTab: undefined;
-  UsageTab: undefined;
-  SettingsTab: undefined;
+  AgentsTab: undefined;
+  CodeTab: undefined;
+  HubTab: undefined;
 };

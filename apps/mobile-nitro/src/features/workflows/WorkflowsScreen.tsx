@@ -193,7 +193,7 @@ function EnvironmentRuns(props: {
 }) {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const splitRole = useSplitRole();
-  const selectedSplitDetail = useSelectedSplitDetail("PullRequests");
+  const selectedSplitDetail = useSelectedSplitDetail("CodeTab");
   const selectedRunKey =
     splitRole === "sidebar" &&
     selectedSplitDetail?.name === "WorkflowRun" &&

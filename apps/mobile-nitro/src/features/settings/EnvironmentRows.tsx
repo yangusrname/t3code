@@ -19,7 +19,7 @@ import {
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { msg, type Msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import { useState } from "react";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
@@ -48,7 +48,6 @@ import {
   environmentStatusText,
   phaseColor,
 } from "./environmentStatus.ts";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   server: "server.rack",
@@ -93,12 +92,6 @@ export function setEnvironmentPinned(environmentId: EnvironmentId, pinned: boole
   void runAtomCommand(appAtomRegistry, environmentCatalog.setPinned, { environmentId, pinned });
 }
 
-const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration, string | Msg> = {
-  registered: msg`It stays on your ${{ connect: "T3 Connect" }} account and keeps its host space. Deregister it under ${{ account: "T3 Account" }} → ${{ connect: "T3 Connect" }} to free it.`,
-  unregistered: msg`It's no longer on your ${{ connect: "T3 Connect" }} account.`,
-  unknown: msg`This doesn't change your ${{ connect: "T3 Connect" }} account. To deregister it there, use ${{ account: "T3 Account" }} → ${{ connect: "T3 Connect" }}.`,
-};
-
 /** apps/mobile's onRemoveEnvironmentPress: confirms, and resolves whether it removed. */
 export async function removeEnvironment(environmentId: EnvironmentId): Promise<boolean> {
   const presentation = appAtomRegistry.get(
@@ -106,41 +99,17 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
   );
   if (presentation === null) return false;
   const name = presentation.entry.target.label;
-  let removeIndex = 1;
-  let choice: number;
-  if (hasRelayRoute(presentation.entry)) {
-    const registration = Discovery.relayEnvironmentRegistration(
-      appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom),
-      environmentId,
-    );
-    const withAccount = registration !== "unregistered";
-    removeIndex = withAccount ? 2 : 1;
-    choice = await showAlert(
-      mNow(msg("Remove from this device?")),
-      `${mNow(msg`Forget ${{ name }} and its cached threads on this device.`)}\n\n${mNow(RELAY_REMOVAL_ACCOUNT_NOTE[registration])}`,
-      [
-        { title: mNow(msg("Cancel")), style: "cancel" },
-        ...(withAccount ? [{ title: mNow(msg`Open ${{ account: "T3 Account" }}`) }] : []),
-        { title: mNow(msg("Remove")), style: "destructive" },
-      ],
-    );
-    if (withAccount && choice === 1) {
-      openAccount();
-      return false;
-    }
-  } else {
-    choice = await showAlert(
-      mNow(msg("Remove from this device?")),
-      mNow(
-        msg`Forget ${{ name }} and its cached threads on this device. Switch it off instead to keep it saved.`,
-      ),
-      [
-        { title: mNow(msg("Cancel")), style: "cancel" },
-        { title: mNow(msg("Remove")), style: "destructive" },
-      ],
-    );
-  }
-  if (choice !== removeIndex) return false;
+  const choice = await showAlert(
+    mNow(msg("Remove from this device?")),
+    mNow(
+      msg`Forget ${{ name }} and its cached threads on this device. Switch it off instead to keep it saved.`,
+    ),
+    [
+      { title: mNow(msg("Cancel")), style: "cancel" },
+      { title: mNow(msg("Remove")), style: "destructive" },
+    ],
+  );
+  if (choice !== 1) return false;
   const result = await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId);
   return result._tag === "Success";
 }

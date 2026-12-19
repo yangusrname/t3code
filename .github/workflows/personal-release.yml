@@ -1,0 +1,231 @@
+name: Personal Fork Release (Windows & Android)
+
+# Builds unsigned Windows Desktop installer (.exe) and Android Nitro release APK
+# using free GitHub-hosted standard runners (windows-latest & ubuntu-latest).
+# Trigger manually via workflow_dispatch or by pushing a tag like v0.1.0-personal.1.
+on:
+  push:
+    tags:
+      - "v*-personal*"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform(s) to build
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - windows
+          - android
+      version_name:
+        description: Optional Android versionName (defaults to tag or short SHA)
+        required: false
+        default: ""
+        type: string
+      android_abis:
+        description: Android ABIs to package (arm64-v8a is fast and fits modern phones)
+        required: false
+        default: arm64-v8a
+        type: string
+      publish_release:
+        description: Create or update a GitHub Release with built assets
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: personal-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-desktop:
+    name: Windows Desktop (x64 NSIS)
+    if: github.event_name == 'push' || inputs.platform == 'windows' || inputs.platform == 'all'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      T3CODE_DESKTOP_SIGNED: "false"
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Cache electron-builder downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: personal-electron-win-x64-${{ hashFiles('apps/desktop/package.json', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            personal-electron-win-x64-
+
+      - name: Build Windows Desktop installer
+        shell: bash
+        run: vp run dist:desktop:win:x64
+
+      - name: List Windows artifacts
+        shell: bash
+        run: ls -lh release/
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: t3code-personal-windows-x64-${{ github.sha }}
+          path: |
+            release/*.exe
+            release/*.blockmap
+          retention-days: 30
+          if-no-files-found: error
+
+  build-android-nitro:
+    name: Android Nitro APK
+    if: github.event_name == 'push' || inputs.platform == 'android' || inputs.platform == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      CCACHE_MAXSIZE: 4G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare Gradle and ccache paths
+        run: |
+          cache="$HOME/.cache/t3-nitro-android"
+          {
+            echo "GRADLE_USER_HOME=$cache/gradle"
+            echo "CCACHE_DIR=$cache/ccache"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore Gradle and ccache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/t3-nitro-android/gradle/caches
+            ~/.cache/t3-nitro-android/gradle/wrapper
+            ~/.cache/t3-nitro-android/ccache
+          key: personal-nitro-android-v1-${{ hashFiles('apps/mobile-nitro/android/gradle/**', 'apps/mobile-nitro/android/build.gradle*', 'apps/mobile-nitro/android/app/build.gradle.kts', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            personal-nitro-android-v1-
+          save-always: true
+
+      - name: Install native build tools
+        run: |
+          mkdir -p "$GRADLE_USER_HOME" "$CCACHE_DIR"
+          printf 'org.gradle.caching=true\norg.gradle.daemon=false\n' > "$GRADLE_USER_HOME/gradle.properties"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache ninja-build
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile-nitro...
+
+      - name: Cache T3Markdown vendor
+        uses: actions/cache@v4
+        with:
+          path: apps/mobile-nitro/Modules/T3Markdown/vendor
+          key: personal-t3markdown-vendor-v1-${{ hashFiles('apps/mobile-nitro/Modules/T3Markdown/scripts/vendor.sh', 'apps/mobile/deps/react-native-enriched-markdown-*.tgz', 'apps/mobile/assets/link-icons/**', 'apps/mobile/assets/file-icons/**') }}
+
+      - name: Prepare native Android project
+        run: vp run --filter @t3tools/mobile-nitro prepare:native
+
+      - name: Write optional Firebase google-services.json
+        env:
+          CONFIG: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$CONFIG" ]; then
+            printf '%s' "$CONFIG" > apps/mobile-nitro/android/app/google-services.json
+            echo "Wrote apps/mobile-nitro/android/app/google-services.json"
+          else
+            echo "ANDROID_GOOGLE_SERVICES_JSON not set; building APK without Firebase push."
+          fi
+
+      - name: Build Android release APK
+        working-directory: apps/mobile-nitro/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: ${{ inputs.version_name || github.ref_name }}
+          ABIS: ${{ inputs.android_abis || 'arm64-v8a' }}
+          NITRO_ANDROID_APPLICATION_ID: ${{ vars.ANDROID_APPLICATION_ID }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          NITRO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NITRO_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NITRO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          keystore="$RUNNER_TEMP/nitro-release.jks"
+          trap 'rm -f "$keystore"' EXIT
+          args=(-PnitroVersionCode="$VERSION_CODE")
+          [ -n "$VERSION_NAME" ] && args+=(-PnitroVersionName="$VERSION_NAME")
+          [ -n "$ABIS" ] && args+=(-PnitroUIAbis="$ABIS")
+          if [ -n "$KEYSTORE" ]; then
+            (umask 077 && printf '%s' "$KEYSTORE" | base64 --decode > "$keystore")
+            export NITRO_ANDROID_KEYSTORE_PATH="$keystore"
+          fi
+          ./gradlew :app:assembleRelease --no-daemon "${args[@]}"
+          apk="$PWD/app/build/outputs/apk/release/app-release.apk"
+          ls -lh "$apk"
+          android_sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          apksigner="$(ls -d "$android_sdk"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256' | sed 's/^/- Android signing certificate /' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Android release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: t3code-personal-android-nitro-${{ github.sha }}
+          path: apps/mobile-nitro/android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs:
+      - build-windows-desktop
+      - build-android-nitro
+    if: always() && (github.event_name == 'push' || inputs.publish_release == true) && (needs.build-windows-desktop.result == 'success' || needs.build-android-nitro.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.event_name == 'push' && github.ref_name || format('personal-build-{0}', github.run_number) }}
+        run: |
+          if [ -f dist-artifacts/app-release.apk ]; then
+            mv dist-artifacts/app-release.apk "dist-artifacts/T3-Code-Personal-${TAG_NAME}-android.apk"
+          fi
+          ls -lh dist-artifacts/
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" dist-artifacts/* --clobber
+          else
+            gh release create "$TAG_NAME" dist-artifacts/* \
+              --target "$GITHUB_SHA" \
+              --title "T3 Code Personal Build ($TAG_NAME)" \
+              --notes "Automated personal build from commit ${GITHUB_SHA}." \
+              --prerelease
+          fi

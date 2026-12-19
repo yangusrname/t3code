@@ -114,25 +114,29 @@ const EnvServerConfig = Config.all({
   lan: Config.Boolean("T3CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
 });
 
-const DevAuthTokenConfig = Config.Redacted("T3CODE_DEV_AUTH_TOKEN").pipe(
-  Config.map((token) => Redacted.make(Redacted.value(token).trim())),
-  Config.mapEffect((token) =>
-    Redacted.value(token).length === 0 || Redacted.value(token).length >= 32
-      ? Effect.succeed(token)
-      : Effect.fail(
-          new Config.ConfigError(
-            new Schema.SchemaError(
-              new SchemaIssue.InvalidValue({
-                message: "T3CODE_DEV_AUTH_TOKEN must contain at least 32 characters.",
-              }),
+const makeStaticAuthTokenConfig = (envVar: string) =>
+  Config.Redacted(envVar).pipe(
+    Config.map((token) => Redacted.make(Redacted.value(token).trim())),
+    Config.mapEffect((token) =>
+      Redacted.value(token).length === 0 || Redacted.value(token).length >= 32
+        ? Effect.succeed(token)
+        : Effect.fail(
+            new Config.ConfigError(
+              new Schema.SchemaError(
+                new SchemaIssue.InvalidValue({
+                  message: `${envVar} must contain at least 32 characters.`,
+                }),
+              ),
             ),
           ),
-        ),
-  ),
-  Config.option,
-  Config.map(Option.filter((token) => Redacted.value(token).length > 0)),
-  Config.map(Option.getOrUndefined),
-);
+    ),
+    Config.option,
+    Config.map(Option.filter((token) => Redacted.value(token).length > 0)),
+    Config.map(Option.getOrUndefined),
+  );
+
+const DevAuthTokenConfig = makeStaticAuthTokenConfig("T3CODE_DEV_AUTH_TOKEN");
+const PersonalAuthTokenConfig = makeStaticAuthTokenConfig("T3CODE_PERSONAL_AUTH_TOKEN");
 
 export interface CliServerFlags {
   readonly mode: Option.Option<ServerConfig.RuntimeMode>;
@@ -245,6 +249,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   );
   const devAuthToken =
     mode === "web" && devUrl !== undefined ? yield* DevAuthTokenConfig : undefined;
+  const personalAuthToken = yield* PersonalAuthTokenConfig;
   const explicitBaseDir = resolveOptionPrecedence(
     normalizedFlags.baseDir,
     Option.fromUndefinedOr(env.t3Home),
@@ -460,6 +465,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     staticDir,
     devUrl,
     ...(devAuthToken === undefined ? {} : { devAuthToken }),
+    ...(personalAuthToken === undefined ? {} : { personalAuthToken }),
     devAllowedOrigins: env.devAllowedOrigins,
     noBrowser,
     startupPresentation,

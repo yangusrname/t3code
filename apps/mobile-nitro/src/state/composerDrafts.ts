@@ -14,6 +14,7 @@ import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 
@@ -33,6 +34,9 @@ const SAVE_DELAY_MS = 300;
 
 const NewChat = Schema.Struct({
   threadId: ThreadId,
+  domain: Schema.Literals(["personal", "coding"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("coding" as const)),
+  ),
   environmentId: EnvironmentId,
   projectId: ProjectId,
   workspaceMode: Schema.NullOr(Schema.Literals(["local", "worktree"])),

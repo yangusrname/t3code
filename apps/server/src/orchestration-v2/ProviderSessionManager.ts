@@ -1,8 +1,10 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { classifyThreadDomain } from "@t3tools/shared/threadDomain";
 import {
   CommandId,
+  isHermesProviderInstance,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -58,6 +60,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import * as PhoneDeviceBridgeService from "../phoneDevice/PhoneDeviceBridgeService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -524,6 +527,16 @@ export const layerWithOptions = (
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
+      const phoneDeviceBridge = yield* Effect.serviceOption(
+        PhoneDeviceBridgeService.PhoneDeviceBridgeService,
+      );
+      const hasPairedPhoneDevices = () =>
+        Option.isNone(phoneDeviceBridge)
+          ? Effect.succeed(false)
+          : phoneDeviceBridge.value.listDevices().pipe(
+              Effect.map((devices) => devices.length > 0),
+              Effect.orElseSucceed(() => false),
+            );
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
@@ -606,6 +619,22 @@ export const layerWithOptions = (
             const settings = yield* serverSettings.value.getSettings;
             settingsRead = settings;
             const thread = yield* projectionStore.getThread(threadId);
+            const isPersonalThread =
+              classifyThreadDomain({
+                threadId: thread.id,
+                projectId: thread.projectId,
+                providerInstanceId: thread.providerInstanceId,
+                personalProjectId: settings.personalAgent.projectId,
+                personalThreadId: settings.personalAgent.threadId,
+                isHermesProvider: isHermesProviderInstance(
+                  settings.providerInstances[thread.providerInstanceId],
+                ),
+              }) === "personal";
+            const explicitProjectDeviceOptOut =
+              settings.projectSettingsOverrides[thread.projectId]?.enableAgentDeviceAccess ===
+              false;
+            const personalDeviceAccess =
+              isPersonalThread && !explicitProjectDeviceOptOut && (yield* hasPairedPhoneDevices());
             const mcpProject = {
               id: thread.projectId,
               servers: new Set(
@@ -630,9 +659,10 @@ export const layerWithOptions = (
                   mcpProject,
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device:
-                    settings.enableDeviceSupport &&
-                    !deviceOverridden &&
-                    settings.enableAgentDeviceAccess,
+                    (settings.enableDeviceSupport &&
+                      !deviceOverridden &&
+                      settings.enableAgentDeviceAccess) ||
+                    personalDeviceAccess,
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
@@ -644,7 +674,9 @@ export const layerWithOptions = (
             return {
               mcpProject,
               browser: effective.enableAgentBrowserAccess,
-              device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
+              device:
+                (settings.enableDeviceSupport && effective.enableAgentDeviceAccess) ||
+                personalDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
                 resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
@@ -2641,6 +2673,38 @@ export const layerWithOptions = (
                   (yield* hasListeningAgentServerFor(new Set([input.threadId]))))
               ) {
                 return "retry" as const;
+              }
+              if (input.archiveOnly !== true && Option.isSome(serverSettings)) {
+                const liveSettings = yield* serverSettings.value.getSettings.pipe(
+                  Effect.catchCause(() => Effect.succeed(null)),
+                );
+                if (liveSettings?.personalAgent.keepAlive === true) {
+                  const isPrimaryPersonal =
+                    classifyThreadDomain({
+                      threadId: input.threadId,
+                      personalProjectId: liveSettings.personalAgent.projectId,
+                      personalThreadId: liveSettings.personalAgent.threadId,
+                    }) === "personal";
+                  if (isPrimaryPersonal) {
+                    return "retry" as const;
+                  }
+                  if (liveSettings.personalAgent.projectId !== null) {
+                    const thread = yield* projectionStore
+                      .getThread(input.threadId)
+                      .pipe(Effect.catchCause(() => Effect.succeed(null)));
+                    if (
+                      thread !== null &&
+                      classifyThreadDomain({
+                        threadId: input.threadId,
+                        projectId: thread.projectId,
+                        personalProjectId: liveSettings.personalAgent.projectId,
+                        personalThreadId: liveSettings.personalAgent.threadId,
+                      }) === "personal"
+                    ) {
+                      return "retry" as const;
+                    }
+                  }
+                }
               }
               const child = yield* delegatedChildArchive(input.threadId);
               // Unloading now would miss the archive once the parent takes the result.

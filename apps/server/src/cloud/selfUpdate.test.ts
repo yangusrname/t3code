@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { ManagedPolicyDocument } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -35,6 +36,7 @@ interface HarnessOptions {
   readonly requestUpdate?: ServiceLauncherClient.ServiceLauncherClient["Service"]["requestUpdate"];
   readonly desktopAppUpdate?: DesktopAppUpdate.DesktopAppUpdate["Service"];
   readonly policy?: ManagedPolicyDocument;
+  readonly enableSelfUpdate?: string;
 }
 
 const archiveBytes = new TextEncoder().encode("not really a tarball");
@@ -167,9 +169,17 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Architecture, "x64"),
     Effect.provide(
-      Layer.merge(
+      Layer.mergeAll(
         ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
         ManagedPolicy.layerTest(options.policy),
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env:
+              options.enableSelfUpdate === undefined
+                ? {}
+                : { T3CODE_ENABLE_SELF_UPDATE: options.enableSelfUpdate },
+          }),
+        ),
       ),
     ),
   );
@@ -358,6 +368,39 @@ it.layer(NodeServices.layer)("server self update", (it) => {
   );
 
   it.effect(
+    "does not poll for updates in the background when T3CODE_ENABLE_SELF_UPDATE is unset",
+    () =>
+      Effect.gen(function* () {
+        const requestedUrls: string[] = [];
+        const { order } = yield* makeHarness({
+          policy: {
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { updates: { mode: "auto", feedUrl: "https://updates.example.com/" } },
+          },
+          httpClient: HttpClient.make((request) =>
+            Effect.sync(() => {
+              requestedUrls.push(request.url);
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(
+                  request.url.startsWith("https://updates.example.com/latest")
+                    ? "version: 1.1.0"
+                    : null,
+                ),
+              );
+            }),
+          ),
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust("1 hour");
+        yield* Effect.yieldNow;
+        expect(requestedUrls).toEqual([]);
+        expect(order).toEqual([]);
+      }),
+  );
+
+  it.effect(
     "an update during a background mirror download shares the archive and restarts once",
     () =>
       Effect.gen(function* () {
@@ -365,6 +408,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
         const release = yield* Deferred.make<void>();
         const transfers: string[] = [];
         const { selfUpdate, order } = yield* makeHarness({
+          enableSelfUpdate: "true",
           policy: {
             schemaVersion: 1,
             organization: "Example Corp",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
   RuntimeRequestId,
@@ -7,6 +8,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
 import type * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
@@ -464,4 +466,60 @@ describe("worktreeUsedByOtherThread", () => {
     const archivedParent = sibling("archived-parent", { archivedAt: at(-1) });
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
   });
+});
+
+describe("isPersonalAutoSettlementExempt", () => {
+  it.effect("skips auto-settlement for secondary threads in the personal workspace project", () =>
+    Effect.sync(() => {
+      const personalProjectId = ProjectId.make("personal-proj");
+      const primaryPersonalThreadId = ThreadId.make("thread-personal-1");
+      const secondaryPersonalThreadId = ThreadId.make("thread-personal-2");
+      const codingThreadId = ThreadId.make("thread-coding");
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        sidebarAutoSettleAfterDays: 1,
+        sidebarAutoSettleOnMerge: true,
+        personalAgent: {
+          ...DEFAULT_SERVER_SETTINGS.personalAgent,
+          projectId: personalProjectId,
+          threadId: primaryPersonalThreadId,
+        },
+      };
+
+      const secondaryPersonalThread = shell({
+        id: secondaryPersonalThreadId,
+        projectId: personalProjectId,
+        latestRunCompletedAt: at(-10 * DAY_MS),
+      });
+      const primaryInOtherProject = shell({
+        id: primaryPersonalThreadId,
+        projectId: ProjectId.make("coding-proj"),
+        latestRunCompletedAt: at(-10 * DAY_MS),
+      });
+      const codingThread = shell({
+        id: codingThreadId,
+        projectId: ProjectId.make("coding-proj"),
+        latestRunCompletedAt: at(-10 * DAY_MS),
+      });
+
+      expect(
+        ThreadSettlementService.isPersonalAutoSettlementExempt(secondaryPersonalThread, settings),
+      ).toBe(true);
+      expect(
+        ThreadSettlementService.isPersonalAutoSettlementExempt(primaryInOtherProject, settings),
+      ).toBe(true);
+      expect(ThreadSettlementService.isPersonalAutoSettlementExempt(codingThread, settings)).toBe(
+        false,
+      );
+      expect(
+        ThreadSettlementService.resolveAutoSettlementAt({
+          thread: secondaryPersonalThread,
+          pullRequest: null,
+          nowMs: NOW_MS,
+          autoSettleAfterDays: settings.sidebarAutoSettleAfterDays,
+          autoSettleOnMerge: settings.sidebarAutoSettleOnMerge,
+        }),
+      ).toEqual(at(-10 * DAY_MS));
+    }),
+  );
 });

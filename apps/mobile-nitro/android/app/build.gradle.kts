@@ -14,7 +14,8 @@ android {
   compileSdk = 36
   ndkVersion = "29.0.14206865"
   defaultConfig {
-    applicationId = "com.t3tools.nitrotrial"
+    applicationId = System.getenv("NITRO_ANDROID_APPLICATION_ID")?.takeIf { it.isNotBlank() }
+      ?: "com.t3tools.nitrotrial"
     minSdk = 26
     targetSdk = 36
     versionCode = providers.gradleProperty("nitroVersionCode").orNull?.toInt() ?: 1

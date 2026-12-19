@@ -627,6 +627,29 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     return manager.requestPinAppWidget(provider, null, callback)
   }
 
+  private var removeDeviceWakeListener: (() -> Unit)? = null
+
+  override fun getPhoneDeviceCapabilitiesJson(): String =
+    T3DeviceCapabilities.readStatusJson(AndroidHost.context)
+
+  override fun executePhoneDeviceRequest(action: String, argsJson: String): Promise<String> =
+    Promise.async {
+      T3DeviceCapabilities.execute(AndroidHost.context, action, argsJson)
+    }
+
+  override fun setDeviceWakeListener(
+    listener: Callback<(requestId: String, environmentId: String) -> Unit>?,
+  ) {
+    removeDeviceWakeListener?.invoke()
+    removeDeviceWakeListener = if (listener == null) {
+      null
+    } else {
+      T3DeviceWakeReceiver.addListener { data ->
+        listener.callAndForget(data["request_id"] ?: "", data["environmentId"] ?: "")
+      }
+    }
+  }
+
   private fun privateKey(scalar: ArrayBuffer) =
     KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, scalar.toByteArray()), P256))
 

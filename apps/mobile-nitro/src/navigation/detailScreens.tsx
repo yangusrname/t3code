@@ -1,6 +1,7 @@
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
+import { SubagentTailScreen } from "../features/agents/SubagentTailScreen.tsx";
 import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.tsx";
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
@@ -20,6 +21,8 @@ import { NewChatEnvironmentScreen } from "../features/newChat/NewChatEnvironment
 import { NewChatProjectScreen } from "../features/newChat/NewChatProjectScreen.tsx";
 import { NewChatRepositoriesScreen } from "../features/newChat/NewChatRepositoriesScreen.tsx";
 import { NewChatScreen } from "../features/newChat/NewChatScreen.tsx";
+import { HermesRoomScreen } from "../features/personalAgent/HermesRoomScreen.tsx";
+import { PersonalAgentHubScreen } from "../features/personalAgent/PersonalAgentHubScreen.tsx";
 import { ThreadWorkspaceFolderScreen } from "../features/projects/AddProjectScreens.tsx";
 import { addProjectScreens } from "../features/projects/addProjectStack.tsx";
 import { PullRequestDiffScreen } from "../features/pull-requests/PullRequestDiffScreen.tsx";
@@ -342,6 +345,30 @@ export function detailScreens(m: MessageResolver) {
         name="ThreadArrangement"
         component={ThreadArrangementSheet}
         options={{ title: m(msg("Arrange threads")) }}
+      />
+      <DetailStack.Screen
+        name="PersonalAgentHub"
+        component={PersonalAgentHubScreen}
+        getId={({ params }) => `personal-agent-hub:${params.environmentId}`}
+        options={{ title: m(msg("Personal Agent")) }}
+      />
+      <DetailStack.Screen
+        name="HermesRoom"
+        component={HermesRoomScreen}
+        getId={({ params }) => `hermes-room:${params.environmentId}:${params.roomId}`}
+        options={({ route }) => ({ title: route.params.title ?? m(msg("Agent Room")) })}
+      />
+      <DetailStack.Screen
+        name="SubagentTail"
+        component={SubagentTailScreen}
+        getId={({ params }) => `subagent-tail:${params.environmentId}:${params.node.id}`}
+        options={({ route }) => ({
+          title:
+            route.params.node.title.trim() ||
+            route.params.node.subagentId ||
+            route.params.node.processId ||
+            m(msg("Subagent")),
+        })}
       />
       <DetailStack.Screen
         name="LinkedThread"

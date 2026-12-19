@@ -319,6 +319,38 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }),
   );
 
+  it.effect("rejects websocket tickets signed for an inactive static personal auth session", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const signer = yield* PayloadSigner.fromSecret(
+        yield* secrets.getOrCreateRandom("server-signing-key", 32),
+      );
+      const now = yield* DateTime.now;
+      const payload = base64UrlEncode(
+        JSON.stringify({
+          v: 1,
+          kind: "websocket",
+          sid: "personal-auth-stale-session-id",
+          iat: now.epochMilliseconds,
+          exp: now.epochMilliseconds + 60_000,
+        }),
+      );
+      const ticket = `${payload}.${yield* signer.sign(payload)}`;
+      const error = yield* Effect.flip(sessions.verifyWebSocketToken(ticket));
+      expect(error._tag).toBe("UnknownWebSocketSessionError");
+    }).pipe(
+      Effect.provide(
+        SessionStore.layer.pipe(
+          Layer.provideMerge(ServerSecretStore.layer),
+          Layer.provide(SqlitePersistence.layerMemory),
+          Layer.provide(layerServerEnvironment(EnvironmentId.make("test-environment"))),
+          Layer.provide(layerServerConfig()),
+        ),
+      ),
+    ),
+  );
+
   it.effect("carries a runtime-mode ceiling only on sessions issued with one", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

@@ -9,31 +9,26 @@ import {
   NavigationContainer,
 } from "nitro-ui-navigation";
 
-import pullRequestIcon from "./assets/pull-request.png";
-import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
-import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
+import codeIcon from "./ui/icons/pierre-android/code.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
-import gearFillIcon from "./ui/icons/pierre/gear-fill.svg";
-import gearIcon from "./ui/icons/pierre/gear.svg";
-import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
-import pierrePullRequestIcon from "./ui/icons/pierre/pull-request.svg";
-import squircleDotFillIcon from "./ui/icons/pierre/squircle-dot-fill.svg";
-import squircleDotIcon from "./ui/icons/pierre/squircle-dot.svg";
-import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
+import cpuIcon from "./ui/icons/pierre-android/cpu.svg";
+import sparklesIcon from "./ui/icons/pierre-android/sparkles.svg";
+import { AgentsTabScreen } from "./features/agents/AgentsTabScreen.tsx";
+import { useAgentsTabBadge } from "./features/agents/controlTowerBadge.ts";
+import { CodeTabScreen } from "./features/code/CodeTabScreen.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
-import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
+import { syncPhoneDeviceBridgeEnvironments } from "./features/devices/phoneDeviceBridge.ts";
+import { syncDirectPushEnvironments } from "./features/notifications/pushRegistration.ts";
+import { connectedEnvironmentIdsAtom } from "./state/threadList.ts";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
-import { ForgeListScreen } from "./features/forge/forgeList.tsx";
 import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
 import { installAgentThreadRowLayout } from "./features/home/agentThreadRowLayout.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { installAppIntents } from "./features/intents/intentsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
-import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
-import { UsageScreen } from "./features/usage/UsageScreen.tsx";
 import { WidgetSyncCoordinator } from "./widgets/WidgetSyncCoordinator.tsx";
 import { useMessages } from "./i18n/messages.ts";
 import { createSheetSplitNavigator } from "./navigation/createSheetSplitNavigator.tsx";
@@ -54,7 +49,7 @@ import {
 } from "./navigation/rootNavigation.ts";
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
-import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
+import type { RootRoutes, TabRoutes, TabStackRoutes } from "./routes.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { appAtomRegistry } from "./state/registry.ts";
@@ -67,7 +62,6 @@ import { installComposeTab, setAlertButtonTitles, setAndroidNavigationStyle } fr
 
 const Tabs = createBottomTabNavigator<TabRoutes>();
 const RootStack = createStackNavigator<RootRoutes>();
-const UsageStack = createStackNavigator<UsageRoutes>();
 // Tab roots sit in native split navigators (collapsing to a single stack on phones and expanding
 // to sidebar + detail columns on iPad, iPhone Duo, foldables, and tablets).
 const TabStack = createSheetSplitNavigator<TabStackRoutes>();
@@ -96,68 +90,66 @@ function ChatsTab() {
   );
 }
 
-function PullRequestsTab() {
+function AgentsTab() {
   const m = useMessages();
   return (
     <TabStack.Navigator
-      tabName="PullRequests"
-      initialRouteName="PullRequestList"
+      tabName="AgentsTab"
+      initialRouteName="Agents"
       screenOptions={routePresentation}
-      placeholder={<SplitEmptyDetail kind="forge" />}
+      placeholder={<SplitEmptyDetail kind="agents" />}
     >
       <TabStack.Screen
-        name="PullRequestList"
-        component={ForgeListScreen}
-        options={{ title: m(msg("Pull requests")) }}
+        name="Agents"
+        component={AgentsTabScreen}
+        options={{
+          title: m(
+            msg({ context: "navigation tab, control tower for agents and automations" })`Agents`,
+          ),
+        }}
       />
       {detailScreens(m)}
     </TabStack.Navigator>
   );
 }
 
-function IssuesTab() {
+function CodeTab() {
   const m = useMessages();
   return (
     <TabStack.Navigator
-      tabName="IssuesTab"
-      initialRouteName="IssueList"
+      tabName="CodeTab"
+      initialRouteName="Code"
       screenOptions={routePresentation}
-      placeholder={<SplitEmptyDetail kind="issues" />}
+      placeholder={<SplitEmptyDetail kind="code" />}
     >
       <TabStack.Screen
-        name="IssueList"
-        component={IssuesScreen}
-        options={{ title: m(msg({ context: "screen title, list of issues" })`Issues`) }}
+        name="Code"
+        component={CodeTabScreen}
+        options={{
+          title: m(msg({ context: "navigation tab, projects, pull requests, and issues" })`Code`),
+        }}
       />
       {detailScreens(m)}
     </TabStack.Navigator>
-  );
-}
-
-function UsageTab() {
-  const m = useMessages();
-  return (
-    <UsageStack.Navigator initialRouteName="Usage">
-      <UsageStack.Screen
-        name="Usage"
-        component={UsageScreen}
-        options={{ title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`) }}
-      />
-      <UsageStack.Screen
-        name="UsageAccount"
-        component={UsageAccountScreen}
-        options={{ title: m(msg({ context: "screen title" })`Account`) }}
-      />
-    </UsageStack.Navigator>
   );
 }
 
 const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
-  threads: "Chats",
-  pullRequests: "PullRequests",
-  issues: "IssuesTab",
-  usage: "UsageTab",
+  chats: "Chats",
+  agents: "AgentsTab",
+  code: "CodeTab",
+  hub: "HubTab",
 };
+
+function DirectPushEnvironmentSync() {
+  const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
+  useEffect(() => {
+    if (connectedIds.length === 0) return;
+    void syncDirectPushEnvironments(connectedIds).catch(() => undefined);
+    syncPhoneDeviceBridgeEnvironments(connectedIds);
+  }, [connectedIds]);
+  return null;
+}
 
 export function App() {
   // Restore unsent threads once navigation mounts.
@@ -186,7 +178,6 @@ export function App() {
 
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
-      <ConnectDeviceApprovalCoordinator />
       <WidgetSyncCoordinator />
       <NavigationContainer
         ref={attachRootNavigation}
@@ -235,21 +226,27 @@ function NativeChromeSync() {
 
 function TabsScreen() {
   const m = useMessages();
+  const agentsTabBadge = useAgentsTabBadge();
   const visibleTabsKey = useAtomValue(visibleTabsKeyAtom);
-  const visibleTabs = (
+  const parsedTabs = (
     visibleTabsKey ? visibleTabsKey.split(",") : []
   ) as ReadonlyArray<NavigationTab>;
+  // Always keep Hub reachable so users can never hide their only path to Settings & Usage.
+  const visibleTabs: ReadonlyArray<NavigationTab> = parsedTabs.includes("hub")
+    ? parsedTabs
+    : [...parsedTabs, "hub"];
+  const effectiveTabsKey = visibleTabs.join(",");
   // Saved tabs arrive after the first render and remount the navigator. Only a change after that,
-  // which the user makes in Settings, keeps them on Settings.
+  // which the user makes in Settings, keeps them on Hub.
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   const [launchTabsKey, setLaunchTabsKey] = useState<string>();
   const [tabsEdited, setTabsEdited] = useState(false);
-  if (preferencesLoaded && launchTabsKey === undefined) setLaunchTabsKey(visibleTabsKey);
-  else if (launchTabsKey !== undefined && launchTabsKey !== visibleTabsKey && !tabsEdited)
+  if (preferencesLoaded && launchTabsKey === undefined) setLaunchTabsKey(effectiveTabsKey);
+  else if (launchTabsKey !== undefined && launchTabsKey !== effectiveTabsKey && !tabsEdited)
     setTabsEdited(true);
-  const homeTab = visibleTabs.includes("threads") ? "threads" : visibleTabs[0];
+  const homeTab = visibleTabs.includes("chats") ? "chats" : visibleTabs[0];
   const initialRouteName: keyof TabRoutes =
-    tabsEdited || !homeTab ? "SettingsTab" : ROUTE_FOR_TAB[homeTab];
+    tabsEdited || !homeTab ? "HubTab" : ROUTE_FOR_TAB[homeTab];
 
   const composeTitle = m(msg("New chat"));
   const cancelTitle = m(msg("Cancel"));
@@ -261,34 +258,36 @@ function TabsScreen() {
   // is queued before that first pass; a passive effect lands on either side of it.
   useLayoutEffect(() => {
     const activeTabs = (
-      visibleTabsKey ? visibleTabsKey.split(",") : []
+      effectiveTabsKey ? effectiveTabsKey.split(",") : []
     ) as ReadonlyArray<NavigationTab>;
-    // Selected-state symbols per tab, in active tab order: Chats fills its bubble like apps/mobile.
-    const selectedSymbols = activeTabs.map((tab) => (tab === "threads" ? "text.bubble.fill" : ""));
+    const selectedSymbols = activeTabs.map((tab) =>
+      tab === "chats" ? "bubble.left.and.bubble.right.fill" : "",
+    );
     installComposeTab(composeTitle, "square.and.pencil", selectedSymbols, () => {
       beginNewChat();
       openNewChatWithDraft();
     });
-  }, [composeTitle, visibleTabsKey]);
+  }, [composeTitle, effectiveTabsKey]);
 
   useEffect(() => setAlertButtonTitles(cancelTitle, okTitle), [cancelTitle, okTitle]);
 
   return (
     <>
       {Platform.OS === "android" ? <NativeChromeSync /> : null}
-      <Tabs.Navigator key={visibleTabsKey} initialRouteName={initialRouteName}>
+      <DirectPushEnvironmentSync />
+      <Tabs.Navigator key={effectiveTabsKey} initialRouteName={initialRouteName}>
         {visibleTabs.map((tab) => {
           switch (tab) {
-            case "threads":
+            case "chats":
               return (
                 <Tabs.Screen
                   key="Chats"
                   name="Chats"
                   component={ChatsTab}
                   options={{
-                    title: m(NAVIGATION_TAB_LABELS.threads),
+                    title: m(NAVIGATION_TAB_LABELS.chats),
                     tabBarIcon: Platform.select({
-                      ios: { sfSymbol: "text.bubble" },
+                      ios: { sfSymbol: "bubble.left.and.bubble.right" },
                       android: commentIcon,
                     }),
                     tabBarSelectedIcon: Platform.select({
@@ -298,81 +297,66 @@ function TabsScreen() {
                   }}
                 />
               );
-            case "pullRequests":
+            case "agents":
               return (
                 <Tabs.Screen
-                  key="PullRequests"
-                  name="PullRequests"
-                  component={PullRequestsTab}
+                  key="AgentsTab"
+                  name="AgentsTab"
+                  component={AgentsTab}
                   options={{
-                    title: m(NAVIGATION_TAB_LABELS.pullRequests),
+                    title: m(NAVIGATION_TAB_LABELS.agents),
+                    ...(agentsTabBadge === undefined ? {} : { tabBarBadge: agentsTabBadge }),
                     tabBarIcon: Platform.select({
-                      ios: pullRequestIcon,
-                      android: pierrePullRequestIcon,
+                      ios: { sfSymbol: "cpu" },
+                      android: cpuIcon,
                     }),
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
-                      android: pierrePullRequestFillIcon,
+                      android: cpuIcon,
                     }),
                   }}
                 />
               );
-            case "issues":
+            case "code":
               return (
                 <Tabs.Screen
-                  key="IssuesTab"
-                  name="IssuesTab"
-                  component={IssuesTab}
+                  key="CodeTab"
+                  name="CodeTab"
+                  component={CodeTab}
                   options={{
-                    title: m(NAVIGATION_TAB_LABELS.issues),
+                    title: m(NAVIGATION_TAB_LABELS.code),
                     tabBarIcon: Platform.select({
-                      ios: { sfSymbol: "smallcircle.filled.circle" },
-                      android: squircleDotIcon,
+                      ios: { sfSymbol: "chevron.left.forwardslash.chevron.right" },
+                      android: codeIcon,
                     }),
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
-                      android: squircleDotFillIcon,
+                      android: codeIcon,
                     }),
                   }}
                 />
               );
-            case "usage":
+            case "hub":
               return (
                 <Tabs.Screen
-                  key="UsageTab"
-                  name="UsageTab"
-                  component={UsageTab}
+                  key="HubTab"
+                  name="HubTab"
+                  component={SettingsTab}
                   options={{
-                    title: m(NAVIGATION_TAB_LABELS.usage),
+                    title: m(NAVIGATION_TAB_LABELS.hub),
                     tabBarIcon: Platform.select({
-                      ios: { sfSymbol: "chart.bar.xaxis" },
-                      android: barChartIcon,
+                      ios: { sfSymbol: "sparkles" },
+                      android: sparklesIcon,
                     }),
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
-                      android: barChartFillIcon,
+                      android: sparklesIcon,
                     }),
                   }}
                 />
               );
           }
         })}
-        <Tabs.Screen
-          key="SettingsTab"
-          name="SettingsTab"
-          component={SettingsTab}
-          options={{
-            title: m(msg("Settings")),
-            tabBarIcon: Platform.select({
-              ios: { sfSymbol: "gearshape" },
-              android: gearIcon,
-            }),
-            tabBarSelectedIcon: Platform.select({
-              ios: undefined,
-              android: gearFillIcon,
-            }),
-          }}
-        />
       </Tabs.Navigator>
     </>
   );

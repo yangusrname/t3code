@@ -2085,4 +2085,81 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "issues and serves personal-file assets with policy checks and Content-Disposition",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-personal-asset-home-" });
+        const notesDir = path.join(home, "notes");
+        const hermesDir = path.join(home, ".hermes");
+        yield* fs.makeDirectory(notesDir, { recursive: true });
+        yield* fs.makeDirectory(hermesDir, { recursive: true });
+
+        const reportFile = path.join(notesDir, "report.pdf");
+        const envFile = path.join(hermesDir, ".env");
+        yield* fs.writeFileString(reportFile, "%PDF-1.4");
+        yield* fs.writeFileString(envFile, "SECRET=1");
+
+        yield* Effect.gen(function* () {
+          const attachmentIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "personal-file",
+              path: "~/notes/report.pdf",
+              disposition: "attachment",
+            },
+          });
+          const attachmentSuffix = attachmentIssued.relativeUrl.slice(
+            `${ASSET_ROUTE_PREFIX}/`.length,
+          );
+          const sep = attachmentSuffix.indexOf("/");
+          const resolvedAttachment = yield* resolveAsset(
+            attachmentSuffix.slice(0, sep),
+            attachmentSuffix.slice(sep + 1),
+          );
+          expect(resolvedAttachment).toMatchObject({
+            kind: "file",
+            path: yield* fs.realPath(reportFile),
+            download: true,
+            fileName: "report.pdf",
+          });
+          if (resolvedAttachment?.kind === "file") {
+            const response = HttpServerResponse.toWeb(yield* assetFileResponse(resolvedAttachment));
+            expect(response.headers.get("content-disposition")).toContain("attachment");
+            expect(response.headers.get("content-disposition")).toContain("report.pdf");
+          }
+
+          const inlineIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "personal-file",
+              path: reportFile,
+              disposition: "inline",
+            },
+          });
+          const inlineSuffix = inlineIssued.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+          const inlineSep = inlineSuffix.indexOf("/");
+          const resolvedInline = yield* resolveAsset(
+            inlineSuffix.slice(0, inlineSep),
+            inlineSuffix.slice(inlineSep + 1),
+          );
+          expect(resolvedInline).toMatchObject({
+            kind: "file",
+            path: yield* fs.realPath(reportFile),
+            mimeType: "application/pdf",
+          });
+          if (resolvedInline?.kind === "file") {
+            const response = HttpServerResponse.toWeb(yield* assetFileResponse(resolvedInline));
+            expect(response.headers.get("content-disposition")).toBeNull();
+            expect(response.headers.get("content-type")).toBe("application/pdf");
+          }
+
+          const forbidden = yield* issueAssetUrl({
+            resource: { _tag: "personal-file", path: "~/.hermes/.env" },
+          }).pipe(Effect.flip);
+          expect(forbidden._tag).toBe("AssetPersonalFileForbiddenError");
+        }).pipe(Effect.provide(layerTest), Effect.provideService(HostProcess.HomeDirectory, home));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

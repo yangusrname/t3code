@@ -150,12 +150,25 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as DirectPushService from "./push/DirectPushService.ts";
+import * as ProviderSessionRuntime from "./persistence/ProviderSessionRuntime.ts";
+import * as AgentControlTowerService from "./personalAgent/AgentControlTowerService.ts";
+import * as ExternalSessionAdopter from "./personalAgent/ExternalSessionAdopter.ts";
+import * as HermesGatewayBridge from "./personalAgent/gateway/HermesGatewayBridge.ts";
+import * as HermesProfilesAndRoomsService from "./personalAgent/HermesProfilesAndRoomsService.ts";
+import * as HostTasksInspector from "./personalAgent/HostTasksInspector.ts";
+import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
+import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
+import * as PersonalAutomationsService from "./personalAgent/PersonalAutomationsService.ts";
+import * as PersonalSkillsService from "./personalAgent/PersonalSkillsService.ts";
+import * as PhoneDeviceBridgeService from "./phoneDevice/PhoneDeviceBridgeService.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";
+import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as VendorCliInstallation from "./provider/VendorCliInstallation.ts";
@@ -796,6 +809,8 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
+  DirectPushService.layer,
+  PhoneDeviceBridgeService.layer.pipe(Layer.provide(DirectPushService.layer)),
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
@@ -960,7 +975,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+const layerRuntimeDependenciesBase = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
@@ -979,6 +994,18 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provide(NetService.layer),
 );
+
+const layerHermesGatewayBridge = HermesGatewayBridge.layer;
+const layerHermesProfilesAndRooms = HermesProfilesAndRoomsService.layer.pipe(
+  Layer.provide(layerHermesGatewayBridge),
+);
+const layerRuntimeDependencies = Layer.mergeAll(
+  PersonalAgentHubService.layer.pipe(Layer.provide(layerHermesGatewayBridge)),
+  PersonalSkillsService.layer.pipe(Layer.provide(layerHermesGatewayBridge)),
+  HostTasksInspector.layer,
+  layerHermesGatewayBridge,
+  layerHermesProfilesAndRooms,
+).pipe(Layer.provideMerge(layerRuntimeDependenciesBase));
 
 const layerCommandReadiness = HttpRouter.middleware(
   (httpEffect) =>
@@ -1143,6 +1170,17 @@ const layerMakeServer = Layer.unwrap(
         const receiver = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
         yield* startup.awaitCommandReady.pipe(
           Effect.andThen(receiver.announceServerReady),
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+      }),
+    );
+    const layerPersonalAgentBootstrap = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+        const personalAgent = yield* PersonalAgentService.PersonalAgentService;
+        yield* startup.awaitCommandReady.pipe(
+          Effect.andThen(personalAgent.bootstrapLocalHermes),
           Effect.ignore,
           Effect.forkScoped,
         );
@@ -1461,6 +1499,7 @@ const layerMakeServer = Layer.unwrap(
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,
+      layerPersonalAgentBootstrap,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
@@ -1468,6 +1507,20 @@ const layerMakeServer = Layer.unwrap(
 
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
+      // Provide PersonalAutomationsService and ExternalSessionAdopter at server lifetime after layerRuntimeServices so AcpRegistrySessions can resolve ServerRuntimeStartup.
+      Layer.provide(
+        PersonalAutomationsService.layer.pipe(Layer.provide(AcpRegistrySessions.layer)),
+      ),
+      Layer.provide(
+        AgentControlTowerService.layer.pipe(
+          Layer.provideMerge(
+            ExternalSessionAdopter.layer.pipe(
+              Layer.provide(AcpRegistrySessions.layer),
+              Layer.provide(ProviderSessionRuntime.layer),
+            ),
+          ),
+        ),
+      ),
       Layer.provideMerge(layerRuntimeServices),
       // Serve and session recovery can shut down together while the HTTP listener still owns its port.
       Layer.merge(layerTailscaleServe),

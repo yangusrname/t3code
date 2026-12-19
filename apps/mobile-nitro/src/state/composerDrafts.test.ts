@@ -104,6 +104,7 @@ it("drops a removed environment's unsent new chat, picks and files included", as
     baseBranch: null,
     startFromOrigin: null,
     repositories: null,
+    domain: "coding" as const,
   };
   const photo = {
     id: "photo",

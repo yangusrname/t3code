@@ -176,6 +176,7 @@ export function useThreadGitMenu(input: {
   readonly title: string;
   readonly items: ReadonlyArray<MenuItem>;
   readonly busy: string | null;
+  readonly knownIsGitRepo: boolean | null;
   readonly linkedPullRequests: {
     readonly totalCount: number;
     readonly hasOverflow: boolean;
@@ -195,7 +196,7 @@ export function useThreadGitMenu(input: {
     shell?.pullRequests,
   );
   const busy = git.operationLabel !== null;
-  const isRepo = status?.isRepo ?? true;
+  const isRepo = status?.isRepo === true;
   const tracksRepositories = (project?.trackedFolders?.length ?? 0) > 0;
   // A plain folder that tracks repositories has no branch of its own; its turns still have diffs.
   const repositoriesOnly = !isRepo && tracksRepositories;
@@ -416,6 +417,7 @@ export function useThreadGitMenu(input: {
     title: m(msg("Git controls")),
     items,
     busy: git.operationLabel,
+    knownIsGitRepo: status?.isRepo ?? null,
     linkedPullRequests: {
       totalCount: linkedPrPlan.totalCount,
       hasOverflow: linkedPrPlan.hasOverflow,

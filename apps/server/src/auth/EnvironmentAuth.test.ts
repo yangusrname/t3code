@@ -137,6 +137,78 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       ),
     );
 
+    it.effect("exchanges personalAuthToken for a DPoP session when devUrl is undefined", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const token = "personal-static-auth-token-that-is-long-enough";
+        const dpop = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          token,
+          ["orchestration:read", "orchestration:operate"],
+          requestMetadata,
+          { proofKeyThumbprint: "mobile-nitro-proof-key" },
+        );
+        expect(dpop.token_type).toBe("DPoP");
+        expect(dpop.access_token).not.toBe(token);
+        expect(dpop.scope).toContain("orchestration:operate");
+
+        const session = yield* sessions.verify(token);
+        expect(session.subject).toBe("personal-static-token");
+        expect(session.sessionId.startsWith("personal-auth-")).toBe(true);
+        const browser = yield* serverAuth.createBrowserSession(token, requestMetadata);
+        expect(browser.cookieName).toBe(
+          `t3_personal_session_${session.sessionId.slice("personal-auth-".length)}`,
+        );
+        expect(browser.expireNormalCookie).toBe(true);
+
+        const startup = yield* serverAuth.issueStartupPairingCredential();
+        expect(startup.credential).toBe(token);
+        expect(startup.label).toBe("Personal auth token");
+
+        const wsTicket = yield* serverAuth.issueWebSocketTicket(session);
+        const verifiedTicket = yield* sessions.verifyWebSocketToken(
+          Redacted.value(wsTicket.ticket),
+        );
+        expect(verifiedTicket.sessionId).toBe(session.sessionId);
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth({
+            mode: "web",
+            devUrl: undefined,
+            personalAuthToken: Redacted.make("personal-static-auth-token-that-is-long-enough"),
+          }),
+        ),
+      ),
+    );
+
+    it.effect("prefers personalAuthToken over devAuthToken when both are configured", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const personalToken = "personal-static-auth-token-takes-precedence-123";
+        const devToken = "reusable-dev-auth-token-should-not-match-123456";
+
+        expect((yield* sessions.verify(personalToken)).subject).toBe("personal-static-token");
+        const devError = yield* Effect.flip(
+          serverAuth.exchangeBootstrapCredentialForAccessToken(
+            devToken,
+            ["orchestration:read"],
+            requestMetadata,
+          ),
+        );
+        expect(devError._tag).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth({
+            mode: "web",
+            devUrl: new URL("http://127.0.0.1:5173"),
+            devAuthToken: Redacted.make("reusable-dev-auth-token-should-not-match-123456"),
+            personalAuthToken: Redacted.make("personal-static-auth-token-takes-precedence-123"),
+          }),
+        ),
+      ),
+    );
+
     it.effect("prefers a bearer token over a stale legacy cookie", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

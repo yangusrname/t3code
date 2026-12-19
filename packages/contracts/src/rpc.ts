@@ -1,4 +1,115 @@
 import {
+  ControlTowerAdoptSessionInput,
+  ControlTowerAdoptSessionResult,
+  ControlTowerInterruptInput,
+  ControlTowerInterruptResult,
+  ControlTowerRespondInput,
+  ControlTowerRespondResult,
+  ControlTowerSnapshot,
+  ControlTowerSnapshotInput,
+  ControlTowerSteerInput,
+  ControlTowerSteerResult,
+  ControlTowerSubagentTailInput,
+  ControlTowerSubagentTailResult,
+} from "./agentControlTower.ts";
+import {
+  PhoneDeviceAuditLogsResult,
+  PhoneDeviceError,
+  PhoneDeviceListResult,
+  PhoneDeviceRegisterInput,
+  PhoneDeviceRequestEnvelope,
+  PhoneDeviceSubmitResultInput,
+  PhoneDeviceSubscribeInput,
+  PhoneDeviceSummary,
+  PhoneDeviceUpdateGrantsInput,
+} from "./phoneDevice.ts";
+import {
+  DirectPushDeviceRegistrationInput,
+  DirectPushDeviceUnregisterInput,
+  DirectPushError,
+  DirectPushSendTestResult,
+  DirectPushSetServiceAccountInput,
+  DirectPushStatus,
+} from "./directPush.ts";
+import {
+  HermesApproveRoomInput,
+  HermesApproveRoomResult,
+  HermesCreateProfileInput,
+  HermesCreateProfileResult,
+  HermesCreateRoomInput,
+  HermesCreateRoomResult,
+  HermesDelegationRouting,
+  HermesGatewayError,
+  HermesGetDelegationRoutingInput,
+  HermesGetRoomLogInput,
+  HermesListProfilesInput,
+  HermesListProfilesResult,
+  HermesListRoomsInput,
+  HermesListRoomsResult,
+  HermesRoomLogResult,
+  HermesSendRoomMessageInput,
+  HermesSendRoomMessageResult,
+  HermesStopRoomInput,
+  HermesStopRoomResult,
+  HermesUpdateDelegationRoutingInput,
+} from "./hermesGateway.ts";
+import {
+  PersonalAgentEnsureInput,
+  PersonalAgentEnsureResult,
+  PersonalAgentEnsureWorkspaceInput,
+  PersonalAgentEnsureWorkspaceResult,
+  PersonalAgentError,
+  PersonalAgentRolloverInput,
+  PersonalAgentRolloverResult,
+  PersonalAgentSelectThreadInput,
+  PersonalAgentSelectThreadResult,
+  PersonalAgentSettings,
+} from "./personalAgent.ts";
+import {
+  PersonalAgentDeleteMemoryEntryInput,
+  PersonalAgentDistillThreadInput,
+  PersonalAgentDistillThreadResult,
+  PersonalAgentHubError,
+  PersonalAgentHubOverview,
+  PersonalAgentMemorySnapshot,
+  PersonalAgentProfileInput,
+  PersonalAgentSaveMemoryInput,
+  PersonalAgentSaveSoulInput,
+  PersonalAgentSoulDocument,
+  PersonalAgentUpdateSettingsInput,
+  PersonalAgentUpsertMemoryEntryInput,
+  PersonalAutomationsListResult,
+  PersonalBriefingsListResult,
+  PersonalFileListInput,
+  PersonalFileListResult,
+  PersonalHermesCronIdInput,
+  PersonalHermesCronRunResult,
+  PersonalHermesCronToggleInput,
+  PersonalHermesCronUpsertInput,
+  PersonalHostTasksSnapshot,
+  PersonalInboxContinueInput,
+  PersonalInboxContinueResult,
+  PersonalInboxListInput,
+  PersonalInboxListResult,
+  PersonalInboxMarkReadInput,
+  PersonalInboxMarkReadResult,
+  PersonalSkillDetail,
+  PersonalSkillGetInput,
+  PersonalSkillHubActionResult,
+  PersonalSkillHubInstallInput,
+  PersonalSkillHubScanInput,
+  PersonalSkillHubScanResult,
+  PersonalSkillHubSearchInput,
+  PersonalSkillHubSearchResult,
+  PersonalSkillHubUninstallInput,
+  PersonalSkillLockInput,
+  PersonalSkillSaveInput,
+  PersonalSkillsListResult,
+  PersonalSkillToggleInput,
+  PersonalThreadDeliverablesInput,
+  PersonalThreadDeliverablesResult,
+} from "./personalAgentHub.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -698,6 +809,68 @@ export const WS_METHODS = {
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
+  personalAgentEnsure: "personalAgent.ensure",
+  personalAgentEnsureWorkspace: "personalAgent.ensureWorkspace",
+  personalAgentRollover: "personalAgent.rollover",
+  personalAgentSelectThread: "personalAgent.selectThread",
+  personalAgentGetHubOverview: "personalAgent.getHubOverview",
+  personalAgentUpdateSettings: "personalAgent.updateSettings",
+  personalAgentGetSoul: "personalAgent.getSoul",
+  personalAgentSaveSoul: "personalAgent.saveSoul",
+  personalAgentRestoreSoulBackup: "personalAgent.restoreSoulBackup",
+  personalAgentGetMemory: "personalAgent.getMemory",
+  personalAgentSaveMemoryDocument: "personalAgent.saveMemoryDocument",
+  personalAgentUpsertMemoryEntry: "personalAgent.upsertMemoryEntry",
+  personalAgentDeleteMemoryEntry: "personalAgent.deleteMemoryEntry",
+  personalAgentDistillThreadToMemory: "personalAgent.distillThreadToMemory",
+  personalAgentListFiles: "personalAgent.listFiles",
+  personalAgentListThreadDeliverables: "personalAgent.listThreadDeliverables",
+  personalAgentListSkills: "personalAgent.listSkills",
+  personalAgentGetSkill: "personalAgent.getSkill",
+  personalAgentToggleSkill: "personalAgent.toggleSkill",
+  personalAgentSaveSkill: "personalAgent.saveSkill",
+  personalAgentSetSkillLock: "personalAgent.setSkillLock",
+  personalAgentListAutomations: "personalAgent.listAutomations",
+  personalAgentUpsertHermesCron: "personalAgent.upsertHermesCron",
+  personalAgentToggleHermesCron: "personalAgent.toggleHermesCron",
+  personalAgentRunHermesCronNow: "personalAgent.runHermesCronNow",
+  personalAgentDeleteHermesCron: "personalAgent.deleteHermesCron",
+  personalAgentListInbox: "personalAgent.listInbox",
+  personalAgentMarkInboxRead: "personalAgent.markInboxRead",
+  personalAgentContinueInboxItem: "personalAgent.continueInboxItem",
+  personalAgentListBriefings: "personalAgent.listBriefings",
+  personalAgentGetHostTasks: "personalAgent.getHostTasks",
+  personalAgentSearchSkillHub: "personalAgent.searchSkillHub",
+  personalAgentScanSkillHub: "personalAgent.scanSkillHub",
+  personalAgentInstallSkillHub: "personalAgent.installSkillHub",
+  personalAgentUninstallSkill: "personalAgent.uninstallSkill",
+  hermesListProfiles: "hermes.listProfiles",
+  hermesCreateProfile: "hermes.createProfile",
+  hermesGetDelegationRouting: "hermes.getDelegationRouting",
+  hermesUpdateDelegationRouting: "hermes.updateDelegationRouting",
+  hermesListRooms: "hermes.listRooms",
+  hermesCreateRoom: "hermes.createRoom",
+  hermesGetRoomLog: "hermes.getRoomLog",
+  hermesSendRoomMessage: "hermes.sendRoomMessage",
+  hermesStopRoom: "hermes.stopRoom",
+  hermesApproveRoom: "hermes.approveRoom",
+  controlTowerGetSnapshot: "controlTower.getSnapshot",
+  controlTowerRespondNeedsYou: "controlTower.respondNeedsYou",
+  controlTowerGetSubagentTail: "controlTower.getSubagentTail",
+  controlTowerSteerAgent: "controlTower.steerAgent",
+  controlTowerInterruptAgent: "controlTower.interruptAgent",
+  controlTowerAdoptSession: "controlTower.adoptSession",
+  directPushRegisterDevice: "directPush.registerDevice",
+  directPushUnregisterDevice: "directPush.unregisterDevice",
+  directPushGetStatus: "directPush.getStatus",
+  directPushSetServiceAccount: "directPush.setServiceAccount",
+  directPushSendTest: "directPush.sendTest",
+  phoneDeviceRegister: "phoneDevice.register",
+  phoneDeviceSubscribeRequests: "phoneDevice.subscribeRequests",
+  phoneDeviceSubmitResult: "phoneDevice.submitResult",
+  phoneDeviceListDevices: "phoneDevice.listDevices",
+  phoneDeviceUpdateGrants: "phoneDevice.updateGrants",
+  phoneDeviceListAuditLogs: "phoneDevice.listAuditLogs",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -1338,6 +1511,385 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentEnsureRpc = Rpc.make(WS_METHODS.personalAgentEnsure, {
+  payload: PersonalAgentEnsureInput,
+  success: PersonalAgentEnsureResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentEnsureWorkspaceRpc = Rpc.make(WS_METHODS.personalAgentEnsureWorkspace, {
+  payload: PersonalAgentEnsureWorkspaceInput,
+  success: PersonalAgentEnsureWorkspaceResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentRolloverRpc = Rpc.make(WS_METHODS.personalAgentRollover, {
+  payload: PersonalAgentRolloverInput,
+  success: PersonalAgentRolloverResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSelectThreadRpc = Rpc.make(WS_METHODS.personalAgentSelectThread, {
+  payload: PersonalAgentSelectThreadInput,
+  success: PersonalAgentSelectThreadResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetHubOverviewRpc = Rpc.make(WS_METHODS.personalAgentGetHubOverview, {
+  payload: Schema.Struct({}),
+  success: PersonalAgentHubOverview,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUpdateSettingsRpc = Rpc.make(WS_METHODS.personalAgentUpdateSettings, {
+  payload: PersonalAgentUpdateSettingsInput,
+  success: PersonalAgentSettings,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetSoulRpc = Rpc.make(WS_METHODS.personalAgentGetSoul, {
+  payload: PersonalAgentProfileInput,
+  success: PersonalAgentSoulDocument,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSaveSoulRpc = Rpc.make(WS_METHODS.personalAgentSaveSoul, {
+  payload: PersonalAgentSaveSoulInput,
+  success: PersonalAgentSoulDocument,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentRestoreSoulBackupRpc = Rpc.make(WS_METHODS.personalAgentRestoreSoulBackup, {
+  payload: PersonalAgentProfileInput,
+  success: PersonalAgentSoulDocument,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetMemoryRpc = Rpc.make(WS_METHODS.personalAgentGetMemory, {
+  payload: PersonalAgentProfileInput,
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSaveMemoryDocumentRpc = Rpc.make(WS_METHODS.personalAgentSaveMemoryDocument, {
+  payload: PersonalAgentSaveMemoryInput,
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUpsertMemoryEntryRpc = Rpc.make(WS_METHODS.personalAgentUpsertMemoryEntry, {
+  payload: PersonalAgentUpsertMemoryEntryInput,
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentDeleteMemoryEntryRpc = Rpc.make(WS_METHODS.personalAgentDeleteMemoryEntry, {
+  payload: PersonalAgentDeleteMemoryEntryInput,
+  success: PersonalAgentMemorySnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentDistillThreadToMemoryRpc = Rpc.make(
+  WS_METHODS.personalAgentDistillThreadToMemory,
+  {
+    payload: PersonalAgentDistillThreadInput,
+    success: PersonalAgentDistillThreadResult,
+    error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsPersonalAgentListFilesRpc = Rpc.make(WS_METHODS.personalAgentListFiles, {
+  payload: PersonalFileListInput,
+  success: PersonalFileListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListThreadDeliverablesRpc = Rpc.make(
+  WS_METHODS.personalAgentListThreadDeliverables,
+  {
+    payload: PersonalThreadDeliverablesInput,
+    success: PersonalThreadDeliverablesResult,
+    error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsPersonalAgentListSkillsRpc = Rpc.make(WS_METHODS.personalAgentListSkills, {
+  payload: PersonalAgentProfileInput,
+  success: PersonalSkillsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetSkillRpc = Rpc.make(WS_METHODS.personalAgentGetSkill, {
+  payload: PersonalSkillGetInput,
+  success: PersonalSkillDetail,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentToggleSkillRpc = Rpc.make(WS_METHODS.personalAgentToggleSkill, {
+  payload: PersonalSkillToggleInput,
+  success: PersonalSkillsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSaveSkillRpc = Rpc.make(WS_METHODS.personalAgentSaveSkill, {
+  payload: PersonalSkillSaveInput,
+  success: PersonalSkillDetail,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSetSkillLockRpc = Rpc.make(WS_METHODS.personalAgentSetSkillLock, {
+  payload: PersonalSkillLockInput,
+  success: PersonalSkillDetail,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListAutomationsRpc = Rpc.make(WS_METHODS.personalAgentListAutomations, {
+  payload: PersonalAgentProfileInput,
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUpsertHermesCronRpc = Rpc.make(WS_METHODS.personalAgentUpsertHermesCron, {
+  payload: PersonalHermesCronUpsertInput,
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentToggleHermesCronRpc = Rpc.make(WS_METHODS.personalAgentToggleHermesCron, {
+  payload: PersonalHermesCronToggleInput,
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentRunHermesCronNowRpc = Rpc.make(WS_METHODS.personalAgentRunHermesCronNow, {
+  payload: PersonalHermesCronIdInput,
+  success: PersonalHermesCronRunResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentDeleteHermesCronRpc = Rpc.make(WS_METHODS.personalAgentDeleteHermesCron, {
+  payload: PersonalHermesCronIdInput,
+  success: PersonalAutomationsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListInboxRpc = Rpc.make(WS_METHODS.personalAgentListInbox, {
+  payload: PersonalInboxListInput,
+  success: PersonalInboxListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentMarkInboxReadRpc = Rpc.make(WS_METHODS.personalAgentMarkInboxRead, {
+  payload: PersonalInboxMarkReadInput,
+  success: PersonalInboxMarkReadResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentContinueInboxItemRpc = Rpc.make(WS_METHODS.personalAgentContinueInboxItem, {
+  payload: PersonalInboxContinueInput,
+  success: PersonalInboxContinueResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentListBriefingsRpc = Rpc.make(WS_METHODS.personalAgentListBriefings, {
+  payload: Schema.Struct({}),
+  success: PersonalBriefingsListResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentGetHostTasksRpc = Rpc.make(WS_METHODS.personalAgentGetHostTasks, {
+  payload: Schema.Struct({}),
+  success: PersonalHostTasksSnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentSearchSkillHubRpc = Rpc.make(WS_METHODS.personalAgentSearchSkillHub, {
+  payload: PersonalSkillHubSearchInput,
+  success: PersonalSkillHubSearchResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentScanSkillHubRpc = Rpc.make(WS_METHODS.personalAgentScanSkillHub, {
+  payload: PersonalSkillHubScanInput,
+  success: PersonalSkillHubScanResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentInstallSkillHubRpc = Rpc.make(WS_METHODS.personalAgentInstallSkillHub, {
+  payload: PersonalSkillHubInstallInput,
+  success: PersonalSkillHubActionResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentUninstallSkillRpc = Rpc.make(WS_METHODS.personalAgentUninstallSkill, {
+  payload: PersonalSkillHubUninstallInput,
+  success: PersonalSkillHubActionResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesListProfilesRpc = Rpc.make(WS_METHODS.hermesListProfiles, {
+  payload: HermesListProfilesInput,
+  success: HermesListProfilesResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesCreateProfileRpc = Rpc.make(WS_METHODS.hermesCreateProfile, {
+  payload: HermesCreateProfileInput,
+  success: HermesCreateProfileResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesGetDelegationRoutingRpc = Rpc.make(WS_METHODS.hermesGetDelegationRouting, {
+  payload: HermesGetDelegationRoutingInput,
+  success: HermesDelegationRouting,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesUpdateDelegationRoutingRpc = Rpc.make(WS_METHODS.hermesUpdateDelegationRouting, {
+  payload: HermesUpdateDelegationRoutingInput,
+  success: HermesDelegationRouting,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesListRoomsRpc = Rpc.make(WS_METHODS.hermesListRooms, {
+  payload: HermesListRoomsInput,
+  success: HermesListRoomsResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesCreateRoomRpc = Rpc.make(WS_METHODS.hermesCreateRoom, {
+  payload: HermesCreateRoomInput,
+  success: HermesCreateRoomResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesGetRoomLogRpc = Rpc.make(WS_METHODS.hermesGetRoomLog, {
+  payload: HermesGetRoomLogInput,
+  success: HermesRoomLogResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesSendRoomMessageRpc = Rpc.make(WS_METHODS.hermesSendRoomMessage, {
+  payload: HermesSendRoomMessageInput,
+  success: HermesSendRoomMessageResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesStopRoomRpc = Rpc.make(WS_METHODS.hermesStopRoom, {
+  payload: HermesStopRoomInput,
+  success: HermesStopRoomResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesApproveRoomRpc = Rpc.make(WS_METHODS.hermesApproveRoom, {
+  payload: HermesApproveRoomInput,
+  success: HermesApproveRoomResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerGetSnapshotRpc = Rpc.make(WS_METHODS.controlTowerGetSnapshot, {
+  payload: ControlTowerSnapshotInput,
+  success: ControlTowerSnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerRespondNeedsYouRpc = Rpc.make(WS_METHODS.controlTowerRespondNeedsYou, {
+  payload: ControlTowerRespondInput,
+  success: ControlTowerRespondResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerGetSubagentTailRpc = Rpc.make(WS_METHODS.controlTowerGetSubagentTail, {
+  payload: ControlTowerSubagentTailInput,
+  success: ControlTowerSubagentTailResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerSteerAgentRpc = Rpc.make(WS_METHODS.controlTowerSteerAgent, {
+  payload: ControlTowerSteerInput,
+  success: ControlTowerSteerResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerInterruptAgentRpc = Rpc.make(WS_METHODS.controlTowerInterruptAgent, {
+  payload: ControlTowerInterruptInput,
+  success: ControlTowerInterruptResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerAdoptSessionRpc = Rpc.make(WS_METHODS.controlTowerAdoptSession, {
+  payload: ControlTowerAdoptSessionInput,
+  success: ControlTowerAdoptSessionResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushRegisterDeviceRpc = Rpc.make(WS_METHODS.directPushRegisterDevice, {
+  payload: DirectPushDeviceRegistrationInput,
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushUnregisterDeviceRpc = Rpc.make(WS_METHODS.directPushUnregisterDevice, {
+  payload: DirectPushDeviceUnregisterInput,
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushGetStatusRpc = Rpc.make(WS_METHODS.directPushGetStatus, {
+  payload: Schema.Struct({}),
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushSetServiceAccountRpc = Rpc.make(WS_METHODS.directPushSetServiceAccount, {
+  payload: DirectPushSetServiceAccountInput,
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushSendTestRpc = Rpc.make(WS_METHODS.directPushSendTest, {
+  payload: Schema.Struct({}),
+  success: DirectPushSendTestResult,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceRegisterRpc = Rpc.make(WS_METHODS.phoneDeviceRegister, {
+  payload: PhoneDeviceRegisterInput,
+  success: PhoneDeviceSummary,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceSubscribeRequestsRpc = Rpc.make(WS_METHODS.phoneDeviceSubscribeRequests, {
+  payload: PhoneDeviceSubscribeInput,
+  success: PhoneDeviceRequestEnvelope,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsPhoneDeviceSubmitResultRpc = Rpc.make(WS_METHODS.phoneDeviceSubmitResult, {
+  payload: PhoneDeviceSubmitResultInput,
+  success: Schema.Struct({ accepted: Schema.Boolean }),
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceListDevicesRpc = Rpc.make(WS_METHODS.phoneDeviceListDevices, {
+  payload: Schema.Struct({}),
+  success: PhoneDeviceListResult,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceUpdateGrantsRpc = Rpc.make(WS_METHODS.phoneDeviceUpdateGrants, {
+  payload: PhoneDeviceUpdateGrantsInput,
+  success: PhoneDeviceSummary,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
+});
+
+const WsPhoneDeviceListAuditLogsRpc = Rpc.make(WS_METHODS.phoneDeviceListAuditLogs, {
+  payload: Schema.Struct({}),
+  success: PhoneDeviceAuditLogsResult,
+  error: Schema.Union([PhoneDeviceError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -2854,6 +3406,68 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
+  WsPersonalAgentEnsureRpc,
+  WsPersonalAgentEnsureWorkspaceRpc,
+  WsPersonalAgentRolloverRpc,
+  WsPersonalAgentSelectThreadRpc,
+  WsPersonalAgentGetHubOverviewRpc,
+  WsPersonalAgentUpdateSettingsRpc,
+  WsPersonalAgentGetSoulRpc,
+  WsPersonalAgentSaveSoulRpc,
+  WsPersonalAgentRestoreSoulBackupRpc,
+  WsPersonalAgentGetMemoryRpc,
+  WsPersonalAgentSaveMemoryDocumentRpc,
+  WsPersonalAgentUpsertMemoryEntryRpc,
+  WsPersonalAgentDeleteMemoryEntryRpc,
+  WsPersonalAgentDistillThreadToMemoryRpc,
+  WsPersonalAgentListFilesRpc,
+  WsPersonalAgentListThreadDeliverablesRpc,
+  WsPersonalAgentListSkillsRpc,
+  WsPersonalAgentGetSkillRpc,
+  WsPersonalAgentToggleSkillRpc,
+  WsPersonalAgentSaveSkillRpc,
+  WsPersonalAgentSetSkillLockRpc,
+  WsPersonalAgentListAutomationsRpc,
+  WsPersonalAgentUpsertHermesCronRpc,
+  WsPersonalAgentToggleHermesCronRpc,
+  WsPersonalAgentRunHermesCronNowRpc,
+  WsPersonalAgentDeleteHermesCronRpc,
+  WsPersonalAgentListInboxRpc,
+  WsPersonalAgentMarkInboxReadRpc,
+  WsPersonalAgentContinueInboxItemRpc,
+  WsPersonalAgentListBriefingsRpc,
+  WsPersonalAgentGetHostTasksRpc,
+  WsPersonalAgentSearchSkillHubRpc,
+  WsPersonalAgentScanSkillHubRpc,
+  WsPersonalAgentInstallSkillHubRpc,
+  WsPersonalAgentUninstallSkillRpc,
+  WsHermesListProfilesRpc,
+  WsHermesCreateProfileRpc,
+  WsHermesGetDelegationRoutingRpc,
+  WsHermesUpdateDelegationRoutingRpc,
+  WsHermesListRoomsRpc,
+  WsHermesCreateRoomRpc,
+  WsHermesGetRoomLogRpc,
+  WsHermesSendRoomMessageRpc,
+  WsHermesStopRoomRpc,
+  WsHermesApproveRoomRpc,
+  WsControlTowerGetSnapshotRpc,
+  WsControlTowerRespondNeedsYouRpc,
+  WsControlTowerGetSubagentTailRpc,
+  WsControlTowerSteerAgentRpc,
+  WsControlTowerInterruptAgentRpc,
+  WsControlTowerAdoptSessionRpc,
+  WsDirectPushRegisterDeviceRpc,
+  WsDirectPushUnregisterDeviceRpc,
+  WsDirectPushGetStatusRpc,
+  WsDirectPushSetServiceAccountRpc,
+  WsDirectPushSendTestRpc,
+  WsPhoneDeviceRegisterRpc,
+  WsPhoneDeviceSubscribeRequestsRpc,
+  WsPhoneDeviceSubmitResultRpc,
+  WsPhoneDeviceListDevicesRpc,
+  WsPhoneDeviceUpdateGrantsRpc,
+  WsPhoneDeviceListAuditLogsRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

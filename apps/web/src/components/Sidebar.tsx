@@ -71,14 +71,23 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  hasEnabledHermesProvider,
+  isHermesProviderInstance,
   type ContextMenuSource,
   type ScopedThreadRef,
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
+import { classifyThreadDomain } from "@t3tools/shared/threadDomain";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowUpLeftIcon,
+  BotIcon,
+  ChevronDownIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import {
   memo,
   useEffect,
@@ -92,7 +101,14 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
+import {
+  type AnyRouter,
+  type HistoryState,
+  Link,
+  useMatches,
+  useRouter,
+} from "@tanstack/react-router";
+import { Button } from "./ui/button";
 
 import {
   isAtomCommandInterrupted,
@@ -115,6 +131,10 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { NeedsYouBadge } from "./agents/NeedsYouBadge";
+import { SidebarExternalSessionsSection } from "./agents/SidebarExternalSessionsSection";
+import { SidebarAgentRoomsSection } from "./personalAgent/SidebarAgentRoomsSection";
+import { SidebarPersonalAgentCard } from "./sidebar/SidebarPersonalAgentCard";
 import {
   isSubfolderOfRepositoryGroup,
   pickableProjectGroups,
@@ -163,7 +183,8 @@ import {
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
-import { primaryServerKeybindingsAtom } from "../state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
+import { useAtomCommand } from "../state/use-atom-command";
 import { environmentProjects, projectIconFallbacksByKeyAtom } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
@@ -250,7 +271,6 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
-import { Button } from "./ui/button";
 import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebarMobile } from "./ui/sidebar";
 import { textDirection } from "../textDirection";
 import {
@@ -1046,6 +1066,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
+  const ensurePersonalAgent = useAtomCommand(serverEnvironment.ensurePersonalAgent, {
+    reportFailure: false,
+  });
+  const rolloverPersonalAgent = useAtomCommand(serverEnvironment.rolloverPersonalAgent, {
+    reportFailure: false,
+  });
+  const selectPersonalAgentThread = useAtomCommand(serverEnvironment.selectPersonalAgentThread, {
+    reportFailure: false,
+  });
+  const [personalAgentBusy, setPersonalAgentBusy] = useState(false);
+  const [domainFilter, setDomainFilter] = useState<"all" | "personal" | "coding" | "external">(
+    "all",
+  );
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -1222,11 +1255,115 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const threads = useQuietThreadShells(isSearchingThreads);
+  const personalAgentEntry = (() => {
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (config.settings.personalAgent.enabled) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (hasEnabledHermesProvider(config.settings.providerInstances)) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
+    if (primaryEnvironmentId !== null) {
+      const primaryConfig = serverConfigs.get(primaryEnvironmentId);
+      if (primaryConfig) {
+        return {
+          environmentId: primaryEnvironmentId,
+          settings: primaryConfig.settings.personalAgent,
+        };
+      }
+    }
+    const first = serverConfigs.entries().next();
+    if (!first.done) {
+      return {
+        environmentId: first.value[0],
+        settings: first.value[1].settings.personalAgent,
+      };
+    }
+    return null;
+  })();
+  const canOperatePersonalAgent = useEnvironmentScope(
+    personalAgentEntry?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  const personalAgentThreadKey =
+    personalAgentEntry?.settings.enabled && personalAgentEntry.settings.threadId !== null
+      ? scopedThreadKey(
+          scopeThreadRef(personalAgentEntry.environmentId, personalAgentEntry.settings.threadId),
+        )
+      : null;
+  const personalAgentHistoryThreads = (() => {
+    if (!personalAgentEntry?.settings.enabled) return [];
+    const targetProjectId = personalAgentEntry.settings.projectId;
+    const targetThreadId = personalAgentEntry.settings.threadId;
+    const matches = threads.filter(
+      (thread) =>
+        thread.environmentId === personalAgentEntry.environmentId &&
+        ((targetProjectId !== null && thread.projectId === targetProjectId) ||
+          (targetThreadId !== null && thread.id === targetThreadId)),
+    );
+    return matches.toSorted((left, right) => {
+      const rightTime = Date.parse(right.updatedAt);
+      const leftTime = Date.parse(left.updatedAt);
+      if (Number.isFinite(rightTime) && Number.isFinite(leftTime) && rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      return right.updatedAt.localeCompare(left.updatedAt);
+    });
+  })();
+  const personalAgentThread =
+    (personalAgentThreadKey === null
+      ? null
+      : (personalAgentHistoryThreads.find(
+          (thread) => threadShellKey(thread) === personalAgentThreadKey,
+        ) ?? null)) ??
+    personalAgentHistoryThreads[0] ??
+    null;
+  const personalAgentThreadKeys = new Set<string>(
+    personalAgentHistoryThreads.map((thread) => threadShellKey(thread)),
+  );
+  if (personalAgentThreadKey !== null) {
+    personalAgentThreadKeys.add(personalAgentThreadKey);
+  }
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+  const baseListedThreads = (() => {
+    if (domainFilter === "all") {
+      return personalAgentThreadKeys.size === 0 || isSearchingThreads
+        ? threads
+        : threads.filter((thread) => !personalAgentThreadKeys.has(threadShellKey(thread)));
+    }
+    if (domainFilter === "external") {
+      return threads.filter(
+        (thread) =>
+          thread.linkOrigin != null ||
+          thread.delegatedFrom != null ||
+          thread.source.creationSource === "mcp" ||
+          thread.source.creationSource === "provider" ||
+          thread.source.creationSource === "server",
+      );
+    }
+    return threads.filter((thread) => {
+      const config = serverConfigs.get(thread.environmentId);
+      const providerInstance = config?.settings.providerInstances[thread.providerInstanceId];
+      const isHermesProvider =
+        providerInstance !== undefined && isHermesProviderInstance(providerInstance);
+      const domain = classifyThreadDomain({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        personalProjectId: config?.settings.personalAgent.projectId ?? null,
+        personalThreadId: config?.settings.personalAgent.threadId ?? null,
+        providerInstanceId: thread.providerInstanceId,
+        isHermesProvider,
+      });
+      return domain === domainFilter;
+    });
+  })();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
+      ? baseListedThreads
+      : baseListedThreads.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -3646,6 +3783,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    if ((projects.length === 0 || domainFilter === "personal") && personalAgentEntry) {
+      void handleOpenPersonalAgent();
+      return;
+    }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
@@ -3678,6 +3819,102 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) setOpenMobile(false);
     openCommandPalette({ open: "new-thread-in" });
+  };
+
+  const handleOpenPersonalAgent = async () => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    if (personalAgentThread !== null) {
+      if (isMobile) setOpenMobile(false);
+      void navigateToThread(
+        scopeThreadRef(personalAgentThread.environmentId, personalAgentThread.id),
+      );
+      return;
+    }
+    setPersonalAgentBusy(true);
+    const result = await ensurePersonalAgent({
+      environmentId: personalAgentEntry.environmentId,
+      input: { autoConfigureHermes: true },
+    });
+    setPersonalAgentBusy(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Failed to open personal agent`,
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+              gt`Could not connect personal agent.`,
+          }),
+        );
+      }
+      return;
+    }
+    if (isMobile) setOpenMobile(false);
+    void navigateToThread(scopeThreadRef(personalAgentEntry.environmentId, result.value.threadId));
+  };
+
+  const handleRolloverPersonalAgent = async () => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    setPersonalAgentBusy(true);
+    const result = await rolloverPersonalAgent({
+      environmentId: personalAgentEntry.environmentId,
+      input: { archivePrevious: false },
+    });
+    setPersonalAgentBusy(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Failed to start fresh round`,
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+              gt`Could not rotate the personal agent thread.`,
+          }),
+        );
+      }
+      return;
+    }
+    if (isMobile) setOpenMobile(false);
+    void navigateToThread(scopeThreadRef(personalAgentEntry.environmentId, result.value.threadId));
+  };
+
+  const handleSelectPersonalAgentHistoryThread = async (session: EnvironmentThreadShell) => {
+    if (isMobile) setOpenMobile(false);
+    void navigateToThread(scopeThreadRef(session.environmentId, session.id));
+    if (
+      !personalAgentEntry ||
+      !canOperatePersonalAgent ||
+      personalAgentEntry.settings.threadId === session.id
+    ) {
+      return;
+    }
+    await selectPersonalAgentThread({
+      environmentId: session.environmentId,
+      input: { threadId: session.id },
+    });
+  };
+
+  const handleArchivePersonalAgentHistoryThread = async (session: EnvironmentThreadShell) => {
+    if (!personalAgentEntry || !canOperatePersonalAgent || personalAgentBusy) return;
+    const isCurrentActive = personalAgentEntry.settings.threadId === session.id;
+    const isViewingSession = routeRowThreadKey === threadShellKey(session);
+    const nextSession =
+      personalAgentHistoryThreads.find((candidate) => candidate.id !== session.id) ?? null;
+    if (isViewingSession && nextSession !== null) {
+      await navigateToThread(scopeThreadRef(nextSession.environmentId, nextSession.id));
+    }
+    const archiveResult = await archiveThread(scopeThreadRef(session.environmentId, session.id));
+    if (archiveResult._tag !== "Success") {
+      return;
+    }
+    if (isCurrentActive && nextSession !== null) {
+      await selectPersonalAgentThread({
+        environmentId: nextSession.environmentId,
+        input: { threadId: nextSession.id },
+      });
+    }
   };
 
   const newThreadShortcutLabel =
@@ -3734,7 +3971,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              newThreadDisabled={projects.length === 0 && personalAgentEntry === null}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
@@ -3754,6 +3991,127 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <div className="mt-1.5 flex items-center gap-1 px-1">
+              <Button
+                size="xs"
+                variant="ghost"
+                render={
+                  <Link
+                    to="/agents"
+                    search={personalAgentEntry ? { env: personalAgentEntry.environmentId } : {}}
+                  />
+                }
+              >
+                <BotIcon />
+                <span>
+                  <T>Agents</T>
+                </span>
+                <NeedsYouBadge />
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                render={
+                  <Link
+                    to="/personal-agent"
+                    search={personalAgentEntry ? { env: personalAgentEntry.environmentId } : {}}
+                  />
+                }
+              >
+                <SlidersHorizontalIcon />
+                <span>
+                  <T>Hub</T>
+                </span>
+              </Button>
+            </div>
+            {!isSearchingThreads ? (
+              <div
+                role="tablist"
+                aria-label={gt`Filter chats by domain`}
+                className="mt-1 flex flex-wrap items-center gap-1 px-1"
+              >
+                {(
+                  [
+                    { value: "all", label: gt({ context: "thread domain filter" })`All` },
+                    {
+                      value: "personal",
+                      label: gt({ context: "thread domain filter" })`Personal`,
+                    },
+                    { value: "coding", label: gt({ context: "thread domain filter" })`Coding` },
+                    {
+                      value: "external",
+                      label: gt({ context: "thread domain filter" })`External`,
+                    },
+                  ] as const
+                ).map((option) => (
+                  <Button
+                    key={option.value}
+                    role="tab"
+                    aria-selected={domainFilter === option.value}
+                    size="xs"
+                    variant={domainFilter === option.value ? "secondary" : "ghost"}
+                    onClick={() => setDomainFilter(option.value)}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            {personalAgentEntry && domainFilter === "all" ? (
+              <SidebarPersonalAgentCard
+                environmentId={personalAgentEntry.environmentId}
+                settings={personalAgentEntry.settings}
+                thread={personalAgentThread}
+                historyThreads={personalAgentHistoryThreads}
+                activeRouteThreadKey={routeRowThreadKey}
+                isActive={
+                  routeRowThreadKey !== null && personalAgentThreadKeys.has(routeRowThreadKey)
+                }
+                isBusy={personalAgentBusy}
+                canOperate={canOperatePersonalAgent}
+                environmentLabel={
+                  showProjectEnvironments
+                    ? (environmentLabelById.get(personalAgentEntry.environmentId) ?? null)
+                    : null
+                }
+                onOpen={() => void handleOpenPersonalAgent()}
+                onOpenHub={() => {
+                  if (isMobile) setOpenMobile(false);
+                  void router.navigate({
+                    to: "/personal-agent",
+                    search: { env: personalAgentEntry.environmentId },
+                  });
+                }}
+                onNewConversation={() => void handleRolloverPersonalAgent()}
+                onSelectHistoryThread={(session) =>
+                  void handleSelectPersonalAgentHistoryThread(session)
+                }
+                onArchiveHistoryThread={(session) =>
+                  void handleArchivePersonalAgentHistoryThread(session)
+                }
+              />
+            ) : null}
+            {personalAgentEntry &&
+            !isSearchingThreads &&
+            (domainFilter === "all" || domainFilter === "personal") ? (
+              <SidebarAgentRoomsSection
+                environmentId={personalAgentEntry.environmentId}
+                canOperate={canOperatePersonalAgent}
+                onNavigate={() => {
+                  if (isMobile) setOpenMobile(false);
+                }}
+              />
+            ) : null}
+            {!isSearchingThreads &&
+            domainFilter === "external" &&
+            (personalAgentEntry?.environmentId ?? connectedEnvironmentIds[0]) ? (
+              <SidebarExternalSessionsSection
+                environmentId={personalAgentEntry?.environmentId ?? connectedEnvironmentIds[0]!}
+                onNavigate={() => {
+                  if (isMobile) setOpenMobile(false);
+                }}
+              />
+            ) : null}
           </SidebarGroup>
         }
       >

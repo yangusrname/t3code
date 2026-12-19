@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import { truncate } from "@t3tools/shared/String";
 import { Atom } from "effect/reactivity";
+import { resolveThreadDomainChrome } from "@t3tools/shared/threadDomain";
 import { msg, part, select } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -161,20 +162,25 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   } = context;
   const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
     context;
+  const isPersonalDraft = draft.domain === "personal";
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
   const environmentReady = environmentId !== null && readEnvironmentReady(environmentId);
-  const gitMenu = useDraftGitMenu(isScratchDraft ? null : project, navigation);
+  const gitMenu = useDraftGitMenu(isScratchDraft || isPersonalDraft ? null : project, navigation);
+  const domainChrome = resolveThreadDomainChrome({
+    domain: draft.domain,
+    knownIsGitRepo: branchList === null ? null : isGitRepo,
+  });
   // The model chip and picker read the draft's project for its default model.
   useEffect(() => {
-    if (draft.projectId === null && fallbackProject !== null) {
+    if (draft.domain === "coding" && draft.projectId === null && fallbackProject !== null) {
       updateNewChat({
         environmentId: fallbackProject.environmentId,
         projectId: fallbackProject.id,
       });
     }
-  }, [draft.projectId, fallbackProject]);
+  }, [draft.domain, draft.projectId, fallbackProject]);
 
   const projectId = project?.id;
   const draftKey = `${environmentId}:${draft.threadId}`;
@@ -296,7 +302,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     if (submitting) return m(msg("Starting the thread…"));
     if (cloning) return m(msg("Wait for the project clone to finish."));
     const ready = environmentId !== null && readEnvironmentReady(environmentId);
-    if (ready && branchesResult._tag === "Initial" && project !== null && !isScratchDraft)
+    if (
+      ready &&
+      !isPersonalDraft &&
+      branchesResult._tag === "Initial" &&
+      project !== null &&
+      !isScratchDraft
+    )
       return m(msg("Still reading the project's branches."));
     setSubmitting(true);
     // An incoming share waits for this, so it never lands on the thread being sent.
@@ -307,8 +319,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         attachments,
         mentions,
         currentBranch,
-        isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
-        tracksGitRepositories: context.tracksGitRepositories,
+        isGitRepo:
+          isPersonalDraft || isScratchDraft
+            ? false
+            : branchList === null && !ready
+              ? null
+              : isGitRepo,
+        tracksGitRepositories: isPersonalDraft ? false : context.tracksGitRepositories,
       });
       if (result.failure !== null) {
         setSubmitting(false);
@@ -322,8 +339,12 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         navigation.replace("Thread", {
           environmentId,
           threadId: draft.threadId,
-          title: truncate(text.split("\n")[0]!, 60) || mNow(msg("New thread")),
-          subtitle: isScratchDraft ? mNow(msg("No project")) : (project?.title ?? ""),
+          title: truncate(text.split("\n")[0]!, 60) || mNow(msg("New chat")),
+          subtitle: isPersonalDraft
+            ? mNow(msg("Personal Agent"))
+            : isScratchDraft
+              ? mNow(msg("No project"))
+              : (project?.title ?? ""),
         });
       }
       resetNewChat(effective);
@@ -464,12 +485,39 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       )}
     </View>
   );
+  const switchToPersonal = () => {
+    updateNewChat({
+      domain: "personal",
+      projectId: null,
+      workspaceMode: "local",
+      baseBranch: null,
+      repositories: null,
+    });
+  };
+  const domainSwitcherRow = (
+    <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 4 }}>
+      <InlineControl
+        icon={isPersonalDraft ? "sparkles" : "folder"}
+        label={isPersonalDraft ? m(msg("Personal (Hermes)")) : contextProjectLabel}
+        onPress={chooseProject}
+        chevron
+      />
+      {!isPersonalDraft ? (
+        <InlineControl
+          icon="sparkles"
+          label={m(msg("Personal (Hermes)"))}
+          onPress={switchToPersonal}
+        />
+      ) : null}
+    </View>
+  );
   const accessory =
-    project === null ? null : (
+    !isPersonalDraft && project === null ? null : (
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
+        {domainSwitcherRow}
         {editing ? contextControls : null}
-        {isScratchDraft ? null : workspaceControls}
+        {!isScratchDraft && domainChrome.showWorktreeControls ? workspaceControls : null}
       </View>
     );
   const headingText = { fontSize: 24, fontWeight: "medium", color: theme.foreground } as const;
@@ -507,8 +555,23 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         <View layout={{ flexGrow: 1 }} />
         {target === null ? (
           <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-            {m(msg("Connect an environment in Settings to start a thread."))}
+            {m(msg("Connect an environment in Settings to start a chat."))}
           </Text>
+        ) : isPersonalDraft ? (
+          editing ? null : (
+            <View layout={{ alignItems: "center", gap: 12 }}>
+              <Text {...headingText}>{m(msg("How can I help today?"))}</Text>
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <InlineControl
+                  icon="sparkles"
+                  label={m(msg("Personal (Hermes)"))}
+                  onPress={chooseProject}
+                  chevron
+                />
+                {environmentControl}
+              </View>
+            </View>
+          )
         ) : project === null ? (
           projects.length > 0 ? (
             <View layout={{ alignItems: "center", gap: 16 }}>
@@ -607,7 +670,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           />
         </View>
       ) : null}
-      {threadRef === null || project === null ? null : (
+      {threadRef === null || (!isPersonalDraft && project === null) ? null : (
         <Composer
           threadRef={threadRef}
           bottomInset={insets.bottom}

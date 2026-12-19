@@ -313,4 +313,15 @@ export declare class T3Platform extends HybridObject {
    * the platform or launcher can't, as on iOS, where the user adds widgets themselves.
    */
   requestPinHomeWidget(key: string): boolean;
+
+  /** Returns JSON `{ capabilities: string[], calendars: { id, name, accountName?, readOnly? }[] }`. */
+  getPhoneDeviceCapabilitiesJson(): string;
+
+  /** Executes a phone device capability request (calendar, contacts, location, alarm, timer) and returns JSON. */
+  executePhoneDeviceRequest(action: string, argsJson: string): Promise<string>;
+
+  /** Observes `t3_kind=device_wake` FCM pushes (`requestId`, `environmentId`). */
+  setDeviceWakeListener(
+    listener: ((requestId: string, environmentId: string) => void) | undefined,
+  ): void;
 }

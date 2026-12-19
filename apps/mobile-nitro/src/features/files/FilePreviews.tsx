@@ -116,6 +116,13 @@ const SHARE_EXTENSION_BY_MIME_TYPE: Readonly<Record<string, string>> = {
   "image/webp": ".webp",
   "image/heic": ".heic",
   "image/heif": ".heif",
+  "application/pdf": ".pdf",
+  "application/zip": ".zip",
+  "application/epub+zip": ".epub",
+  "text/plain": ".txt",
+  "text/markdown": ".md",
+  "text/csv": ".csv",
+  "application/json": ".json",
 };
 
 export function inferMediaMimeType(name: string, url: string, mimeType?: string): string | null {
@@ -251,6 +258,31 @@ async function readBoundedResponseBytes(
   return bytes.byteLength > maxBytes ? null : bytes;
 }
 
+async function confirmOpenLargeFileInBrowser(url: string, resolve: MessageResolver): Promise<void> {
+  const confirmed = await confirmAlert({
+    title: resolve(msg("Could not share file")),
+    message:
+      Platform.OS === "ios"
+        ? resolve(msg("Open it in Safari or share it to another app."))
+        : resolve(msg("Preview limited to files under 50 MB.")),
+    confirmTitle:
+      Platform.OS === "android" ? resolve(msg("Open in Browser")) : resolve(msg("Open in Safari")),
+  });
+  if (confirmed) openUrl(url);
+}
+
+async function shareBytesAsFile(
+  bytes: Uint8Array,
+  fileName: string,
+  resolve: MessageResolver,
+): Promise<void> {
+  const shared = await shareFile(bytes, shareFileNameForPlatform(fileName));
+  // On iOS `false` also means the user dismissed the share sheet; on Android it only reports failure.
+  if (!shared && Platform.OS === "android") {
+    throw new Error(resolve(msg("Try again.")));
+  }
+}
+
 export async function shareMediaUrl(
   url: string,
   media: UrlMediaInfo | undefined,
@@ -261,6 +293,7 @@ export async function shareMediaUrl(
     return;
   }
   const mimeType = inferMediaMimeType(media.name, url, media.mimeType);
+  const isVideo = mimeType !== null && mimeType.toLowerCase().startsWith("video/");
   const fileName = fileNameWithExtension(media.name, mimeType);
   const controller = new AbortController();
   try {
@@ -271,21 +304,45 @@ export async function shareMediaUrl(
     if (Number.isFinite(contentLength) && contentLength > SHARE_FILE_MAX_BYTES) {
       controller.abort();
       void response.body?.cancel?.().catch(() => {});
-      await confirmShareLinkForLargeVideo(url, resolve);
+      await (isVideo
+        ? confirmShareLinkForLargeVideo(url, resolve)
+        : confirmOpenLargeFileInBrowser(url, resolve));
       return;
     }
     const bytes = await readBoundedResponseBytes(response, SHARE_FILE_MAX_BYTES, () =>
       controller.abort(),
     );
     if (bytes === null) {
-      await confirmShareLinkForLargeVideo(url, resolve);
+      await (isVideo
+        ? confirmShareLinkForLargeVideo(url, resolve)
+        : confirmOpenLargeFileInBrowser(url, resolve));
       return;
     }
-    const shared = await shareFile(bytes, shareFileNameForPlatform(fileName));
-    // On iOS `false` also means the user dismissed the share sheet; on Android it only reports failure.
-    if (!shared && Platform.OS === "android") {
-      throw new Error(resolve(msg("Try again.")));
-    }
+    await shareBytesAsFile(bytes, fileName, resolve);
+  } catch (error: unknown) {
+    alert(
+      resolve(msg("Could not share file")),
+      error instanceof Error ? error.message : resolve(msg("Try again.")),
+    );
+  }
+}
+
+export function shareRemoteFileUrl(
+  url: string,
+  fileName: string,
+  resolve: MessageResolver,
+): Promise<void> {
+  return shareMediaUrl(url, { name: fileName }, resolve);
+}
+
+export async function shareTextFileContents(
+  contents: string,
+  fileName: string,
+  resolve: MessageResolver,
+): Promise<void> {
+  try {
+    const bytes = new TextEncoder().encode(contents);
+    await shareBytesAsFile(bytes, fileNameWithExtension(fileName, null), resolve);
   } catch (error: unknown) {
     alert(
       resolve(msg("Could not share file")),
@@ -299,7 +356,6 @@ export function urlMenuItems(url: string | null, resolve: MessageResolver, media
   if (url === null) return [];
   const mimeType = media ? inferMediaMimeType(media.name, url, media.mimeType) : null;
   const libraryKind = mimeType ? mediaLibraryKind(mimeType) : null;
-  const isVideo = mimeType !== null && mimeType.toLowerCase().startsWith("video/");
   const saveItem =
     libraryKind !== null && mimeType !== null && media !== undefined
       ? [
@@ -324,7 +380,7 @@ export function urlMenuItems(url: string | null, resolve: MessageResolver, media
           : resolve(msg("Save or share")),
       icon: "square.and.arrow.up",
       onPress: () => {
-        if (isVideo && media !== undefined) void shareMediaUrl(url, media, resolve);
+        if (media !== undefined) void shareMediaUrl(url, media, resolve);
         else shareUrl(url);
       },
     },

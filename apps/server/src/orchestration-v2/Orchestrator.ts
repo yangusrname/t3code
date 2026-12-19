@@ -11314,6 +11314,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           now,
           createdBy: command.createdBy,
           creationSource: command.creationSource,
+          ...(command.projectId === undefined ? {} : { projectId: command.projectId }),
         }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,

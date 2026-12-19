@@ -1,33 +1,59 @@
 import { msg, type Msg } from "gt-i18n";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "usage", "issues"] as const;
+export const NAVIGATION_TAB_ORDER = ["chats", "agents", "code", "hub"] as const;
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number];
 
-/** Maximum customizable tabs shown in the bottom bar beside Settings (total 4 tabs + compose). */
-export const DEFAULT_NAVIGATION_TAB_CAPACITY = 3;
+/** Maximum customizable tabs shown in the bottom bar alongside the floating compose action. */
+export const DEFAULT_NAVIGATION_TAB_CAPACITY = 4;
 
 export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string | Msg>> = {
-  threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
-  pullRequests: msg({ context: "navigation tab, pull requests" })`PRs`,
-  issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
-  usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
+  chats: msg({ context: "navigation tab, list of chat threads" })`Chats`,
+  agents: msg({ context: "navigation tab, control tower for agents and automations" })`Agents`,
+  code: msg({ context: "navigation tab, projects, pull requests, and issues" })`Code`,
+  hub: msg({ context: "navigation tab, personal agent hub, usage, and settings" })`Hub`,
 };
 
 export const NAVIGATION_TAB_SETTINGS_LABELS: Readonly<Record<NavigationTab, string | Msg>> = {
-  threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
-  pullRequests: msg("Pull requests"),
-  issues: msg({ context: "navigation tab, issues from an issue tracker" })`Issues`,
-  usage: msg({ context: "navigation tab, provider usage limits" })`Usage`,
+  chats: msg({ context: "navigation tab, list of chat threads" })`Chats`,
+  agents: msg({ context: "navigation tab, control tower for agents and automations" })`Agents`,
+  code: msg({ context: "navigation tab, projects, pull requests, and issues" })`Code`,
+  hub: msg({ context: "navigation tab, personal agent hub, usage, and settings" })`Hub`,
 };
 
 export function isNavigationTab(value: unknown): value is NavigationTab {
   return NAVIGATION_TAB_ORDER.some((tab) => tab === value);
 }
 
+/** Maps canonical and legacy saved navigation tab keys onto the 4-domain tab layout. */
+export function migrateLegacyTabKey(raw: unknown): NavigationTab | null {
+  if (isNavigationTab(raw)) return raw;
+  switch (raw) {
+    case "threads":
+      return "chats";
+    case "pullRequests":
+    case "issues":
+      return "code";
+    case "usage":
+      return "hub";
+    default:
+      return null;
+  }
+}
+
+function migrateSavedTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
+  if (!saved?.length) return [];
+  const migrated: NavigationTab[] = [];
+  for (const raw of saved) {
+    const tab = migrateLegacyTabKey(raw);
+    if (tab !== null && !migrated.includes(tab)) migrated.push(tab);
+  }
+  return migrated;
+}
+
 /** Complete older preferences without losing their order or retaining removed sections. */
 export function resolveNavigationTabOrder(saved?: readonly unknown[]): readonly NavigationTab[] {
   if (!saved?.length) return NAVIGATION_TAB_ORDER;
-  return [...new Set([...saved.filter(isNavigationTab), ...NAVIGATION_TAB_ORDER])];
+  return [...new Set([...migrateSavedTabs(saved), ...NAVIGATION_TAB_ORDER])];
 }
 
 export function moveNavigationTab(
@@ -45,7 +71,7 @@ export function moveNavigationTab(
 }
 
 export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
-  return [...new Set(saved?.filter(isNavigationTab) ?? [])];
+  return migrateSavedTabs(saved).filter((tab) => tab !== "hub");
 }
 
 export function toggleNavigationTabVisibility(
@@ -53,6 +79,7 @@ export function toggleNavigationTabVisibility(
   tab: NavigationTab,
 ): readonly NavigationTab[] {
   const hidden = resolveHiddenNavigationTabs(saved);
+  if (tab === "hub") return hidden;
   return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];
 }
 

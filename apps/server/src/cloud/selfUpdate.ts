@@ -304,8 +304,13 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
 
+  const selfUpdateEnabled =
+    Option.getOrUndefined(
+      yield* Config.String("T3CODE_ENABLE_SELF_UPDATE").pipe(Config.option),
+    )?.trim() === "true";
   const channel = cliReleaseChannelOf(packageJson.version);
   if (
+    selfUpdateEnabled &&
     capability === "boot-service" &&
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&

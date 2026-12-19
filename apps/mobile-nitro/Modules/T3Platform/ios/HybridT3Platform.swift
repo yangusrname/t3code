@@ -453,6 +453,16 @@ final class HybridT3Platform: HybridT3PlatformSpec {
 
   func requestPinHomeWidget(key: String) throws -> Bool { false }
 
+  func getPhoneDeviceCapabilitiesJson() throws -> String {
+    #"{"capabilities":[],"calendars":[]}"#
+  }
+
+  func executePhoneDeviceRequest(action: String, argsJson: String) throws -> any Promise<String> {
+    return .rejected(withError: RuntimeError("Phone device bridge action '\(action)' is not implemented on iOS yet."))
+  }
+
+  func setDeviceWakeListener(listener: (any Callback<(String, String), Void>)?) throws {}
+
   private static func describe(_ status: UNAuthorizationStatus) -> String {
     switch status {
     case .authorized, .provisional, .ephemeral: return "granted"

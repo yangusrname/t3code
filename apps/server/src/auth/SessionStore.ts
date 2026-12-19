@@ -32,9 +32,10 @@ import type {
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import {
+  PERSONAL_AUTH_SESSION_PREFIX,
   REUSABLE_DEV_SESSION_EXPIRES_AT,
   REUSABLE_DEV_SESSION_PREFIX,
-  resolveReusableDevAuth,
+  resolveStaticEnvironmentAuth,
 } from "./ReusableDevAuth.ts";
 import {
   base64UrlDecodeUtf8,
@@ -579,16 +580,16 @@ const make = Effect.gen(function* () {
   } as const;
   const cookieName = resolveSessionCookieName(cookieInput);
   const legacyCookieName = resolveLegacySessionCookieName(cookieInput);
-  const devAuth = resolveReusableDevAuth(serverConfig);
-  if (devAuth) {
+  const staticAuth = resolveStaticEnvironmentAuth(serverConfig);
+  if (staticAuth) {
     yield* authSessions
       .createIfAbsent({
-        sessionId: devAuth.sessionId,
-        subject: "reusable-dev-token",
+        sessionId: staticAuth.sessionId,
+        subject: staticAuth.subject,
         scopes: AuthAdministrativeClientScopes,
         method: "browser-session-cookie",
         client: {
-          label: "Reusable dev token",
+          label: staticAuth.label,
           ipAddress: null,
           userAgent: null,
           deviceType: "unknown",
@@ -600,7 +601,7 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.mapError(
-          (cause) => new SessionCredentialIssueError({ sessionId: devAuth.sessionId, cause }),
+          (cause) => new SessionCredentialIssueError({ sessionId: staticAuth.sessionId, cause }),
         ),
       );
   }
@@ -825,28 +826,28 @@ const make = Effect.gen(function* () {
 
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
     function* (token) {
-      if (devAuth?.matches(token)) {
+      if (staticAuth?.matches(token)) {
         const row = yield* authSessions
-          .getById({ sessionId: devAuth.sessionId })
+          .getById({ sessionId: staticAuth.sessionId })
           .pipe(
             Effect.mapError(
               (cause) =>
-                new SessionCredentialVerificationError({ sessionId: devAuth.sessionId, cause }),
+                new SessionCredentialVerificationError({ sessionId: staticAuth.sessionId, cause }),
             ),
           );
         if (Option.isNone(row)) {
-          return yield* new UnknownSessionTokenError({ sessionId: devAuth.sessionId });
+          return yield* new UnknownSessionTokenError({ sessionId: staticAuth.sessionId });
         }
         if (row.value.revokedAt !== null) {
           return yield* new SessionTokenRevokedError({
-            sessionId: devAuth.sessionId,
+            sessionId: staticAuth.sessionId,
             revokedAt: row.value.revokedAt,
           });
         }
         const observedAt = yield* DateTime.now;
         if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
           return yield* new SessionTokenExpiredError({
-            sessionId: devAuth.sessionId,
+            sessionId: staticAuth.sessionId,
             expiresAt: row.value.expiresAt,
             observedAt,
           });
@@ -1095,7 +1096,11 @@ const make = Effect.gen(function* () {
     const claims = yield* decodeWebSocketClaims(base64UrlDecodeUtf8(encodedPayload)).pipe(
       Effect.mapError((cause) => new InvalidWebSocketTokenPayloadError({ cause })),
     );
-    if (claims.sid.startsWith(REUSABLE_DEV_SESSION_PREFIX) && claims.sid !== devAuth?.sessionId) {
+    if (
+      (claims.sid.startsWith(REUSABLE_DEV_SESSION_PREFIX) ||
+        claims.sid.startsWith(PERSONAL_AUTH_SESSION_PREFIX)) &&
+      claims.sid !== staticAuth?.sessionId
+    ) {
       return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
     }
 

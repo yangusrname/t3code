@@ -313,6 +313,16 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as AgentControlTowerService from "./personalAgent/AgentControlTowerService.ts";
+import * as ExternalSessionAdopter from "./personalAgent/ExternalSessionAdopter.ts";
+import * as HermesProfilesAndRoomsService from "./personalAgent/HermesProfilesAndRoomsService.ts";
+import * as HostTasksInspector from "./personalAgent/HostTasksInspector.ts";
+import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
+import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
+import * as PersonalAutomationsService from "./personalAgent/PersonalAutomationsService.ts";
+import * as PersonalSkillsService from "./personalAgent/PersonalSkillsService.ts";
+import * as DirectPushService from "./push/DirectPushService.ts";
+import * as PhoneDeviceBridgeService from "./phoneDevice/PhoneDeviceBridgeService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -2830,6 +2840,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
+      const directPushOpt = yield* Effect.serviceOption(DirectPushService.DirectPushService);
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -2861,6 +2872,13 @@ export const layerServerLifecycleAndTelemetryWsRpc = (currentSessionId: AuthSess
                 RpcClientId.make(metadata.client.id),
                 input,
               ),
+            ),
+            Effect.andThen(
+              Option.isSome(directPushOpt) &&
+                input.clientKind !== "mobile" &&
+                (input.visible || input.focused || input.recentlyInteracted)
+                ? directPushOpt.value.recordDesktopActivity()
+                : Effect.void,
             ),
           ),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
@@ -3159,6 +3177,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
+      const externalSessionAdopterOpt = yield* Effect.serviceOption(
+        ExternalSessionAdopter.ExternalSessionAdopter,
+      );
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
@@ -3196,47 +3217,68 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               : {}),
           }).pipe(
             Effect.andThen(
-              startup
-                .enqueueCommand(
-                  (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            ("creationSource" in command ? command.creationSource : undefined) ??
-                            "web",
-                        }),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
-                      )
-                  ).pipe(
-                    Effect.provide(intakeContext),
-                    Effect.provideService(
-                      CanRememberProjectApproval,
-                      currentSession.scopes.includes(AuthSettingsWriteScope),
-                    ),
-                  ),
-                )
-                .pipe(
-                  Effect.tap((result) =>
-                    result.replayed ? Effect.void : recordClientCommandAnalytics(command),
-                  ),
-                  Effect.map((result) => ({ sequence: result.sequence })),
-                  Effect.mapError((cause) => {
-                    if (cause._tag === "EnvironmentAuthorizationError") return cause;
-                    const detail = userFacingDispatchErrorMessage(cause);
-                    return new OrchestrationV2DispatchCommandError({
+              Effect.gen(function* () {
+                if (
+                  Option.isSome(externalSessionAdopterOpt) &&
+                  (command.type === "message.dispatch" || command.type === "queued-run.edit")
+                ) {
+                  const readOnly =
+                    yield* externalSessionAdopterOpt.value.isThreadReadOnlyWhileExternalRunning(
+                      command.threadId,
+                    );
+                  if (readOnly) {
+                    const detail =
+                      "External CLI session is still running; thread is read-only until the external run finishes.";
+                    return yield* new OrchestrationV2DispatchCommandError({
                       commandId: command.commandId,
                       commandType: command.type,
-                      message: detail ?? "Failed to dispatch orchestration V2 command",
-                      ...(detail === undefined ? {} : { detail }),
-                      cause,
+                      message: detail,
+                      detail,
                     });
-                  }),
-                ),
+                  }
+                }
+                return yield* startup
+                  .enqueueCommand(
+                    (command.type === "prepared-run.retry"
+                      ? threadLaunch.retryPreparation(command)
+                      : ThreadMessageIntake.dispatchCommand(
+                          ThreadManagementService.withCreationProvenance(command, {
+                            createdBy: "user",
+                            creationSource:
+                              ("creationSource" in command ? command.creationSource : undefined) ??
+                              "web",
+                          }),
+                          {
+                            managesProviders:
+                              currentSession.scopes.includes(AuthProvidersManageScope),
+                          },
+                        )
+                    ).pipe(
+                      Effect.provide(intakeContext),
+                      Effect.provideService(
+                        CanRememberProjectApproval,
+                        currentSession.scopes.includes(AuthSettingsWriteScope),
+                      ),
+                    ),
+                  )
+                  .pipe(
+                    Effect.tap((result) =>
+                      result.replayed ? Effect.void : recordClientCommandAnalytics(command),
+                    ),
+                    Effect.map((result) => ({ sequence: result.sequence })),
+                    Effect.mapError((cause) => {
+                      if (cause._tag === "EnvironmentAuthorizationError") return cause;
+                      const detail = userFacingDispatchErrorMessage(cause);
+                      return new OrchestrationV2DispatchCommandError({
+                        commandId: command.commandId,
+                        commandType: command.type,
+                        message: detail ?? "Failed to dispatch orchestration V2 command",
+                        ...(detail === undefined ? {} : { detail }),
+                        cause,
+                      });
+                    }),
+                  );
+              }),
             ),
           ),
       });
@@ -3466,6 +3508,17 @@ const layerWsRpc = (
         );
         const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
         const triage = yield* TriageService.TriageService;
+        const personalAgent = yield* PersonalAgentService.PersonalAgentService;
+        const personalAgentHub = yield* PersonalAgentHubService.PersonalAgentHubService;
+        const personalSkills = yield* PersonalSkillsService.PersonalSkillsService;
+        const personalAutomations = yield* PersonalAutomationsService.PersonalAutomationsService;
+        const hermesProfilesAndRooms =
+          yield* HermesProfilesAndRoomsService.HermesProfilesAndRoomsService;
+        const agentControlTower = yield* AgentControlTowerService.AgentControlTowerService;
+        const externalSessionAdopter = yield* ExternalSessionAdopter.ExternalSessionAdopter;
+        const hostTasksInspector = yield* HostTasksInspector.HostTasksInspector;
+        const directPush = yield* DirectPushService.DirectPushService;
+        const phoneDeviceBridge = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
         const hostResources = yield* HostResources.HostResources;
         const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
         const relayClient = yield* RelayClient.RelayClient;
@@ -4371,6 +4424,95 @@ const layerWsRpc = (
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
+          [WS_METHODS.personalAgentEnsure]: (input) => personalAgent.ensure(input),
+          [WS_METHODS.personalAgentEnsureWorkspace]: (input) =>
+            personalAgent.ensureWorkspaceAndProvider(input),
+          [WS_METHODS.personalAgentRollover]: (input) => personalAgent.rollover(input),
+          [WS_METHODS.personalAgentSelectThread]: (input) => personalAgent.selectThread(input),
+          [WS_METHODS.personalAgentGetHubOverview]: (_input) => personalAgentHub.getHubOverview(),
+          [WS_METHODS.personalAgentUpdateSettings]: (input) =>
+            personalAgentHub.updateSettings(input.patch),
+          [WS_METHODS.personalAgentGetSoul]: (input) => personalAgentHub.getSoul(input),
+          [WS_METHODS.personalAgentSaveSoul]: (input) => personalAgentHub.saveSoul(input),
+          [WS_METHODS.personalAgentRestoreSoulBackup]: (input) =>
+            personalAgentHub.restoreSoulBackup(input),
+          [WS_METHODS.personalAgentGetMemory]: (input) => personalAgentHub.getMemory(input),
+          [WS_METHODS.personalAgentSaveMemoryDocument]: (input) =>
+            personalAgentHub.saveMemoryDocument(input),
+          [WS_METHODS.personalAgentUpsertMemoryEntry]: (input) =>
+            personalAgentHub.upsertMemoryEntry(input),
+          [WS_METHODS.personalAgentDeleteMemoryEntry]: (input) =>
+            personalAgentHub.deleteMemoryEntry(input),
+          [WS_METHODS.personalAgentDistillThreadToMemory]: (input) =>
+            personalAgentHub.distillThreadToMemory(input),
+          [WS_METHODS.personalAgentListFiles]: (input) => personalAgentHub.listFiles(input),
+          [WS_METHODS.personalAgentListThreadDeliverables]: (input) =>
+            personalAgentHub.listThreadDeliverables(input),
+          [WS_METHODS.personalAgentListSkills]: (input) => personalSkills.listSkills(input),
+          [WS_METHODS.personalAgentGetSkill]: (input) => personalSkills.getSkill(input),
+          [WS_METHODS.personalAgentToggleSkill]: (input) => personalSkills.toggleSkill(input),
+          [WS_METHODS.personalAgentSaveSkill]: (input) => personalSkills.saveSkill(input),
+          [WS_METHODS.personalAgentSetSkillLock]: (input) => personalSkills.setSkillLock(input),
+          [WS_METHODS.personalAgentListAutomations]: (input) =>
+            personalAutomations.listAutomations(input),
+          [WS_METHODS.personalAgentUpsertHermesCron]: (input) =>
+            personalAutomations.upsertHermesCron(input),
+          [WS_METHODS.personalAgentToggleHermesCron]: (input) =>
+            personalAutomations.toggleHermesCron(input),
+          [WS_METHODS.personalAgentRunHermesCronNow]: (input) =>
+            personalAutomations.runHermesCronNow(input),
+          [WS_METHODS.personalAgentDeleteHermesCron]: (input) =>
+            personalAutomations.deleteHermesCron(input),
+          [WS_METHODS.personalAgentListInbox]: (input) => personalAutomations.listInbox(input),
+          [WS_METHODS.personalAgentMarkInboxRead]: (input) =>
+            personalAutomations.markInboxRead(input),
+          [WS_METHODS.personalAgentContinueInboxItem]: (input) =>
+            personalAutomations.continueInboxItem(input),
+          [WS_METHODS.personalAgentListBriefings]: (_input) => personalAutomations.listBriefings(),
+          [WS_METHODS.personalAgentGetHostTasks]: (_input) => hostTasksInspector.getSnapshot(),
+          [WS_METHODS.personalAgentSearchSkillHub]: (input) => personalSkills.searchSkillHub(input),
+          [WS_METHODS.personalAgentScanSkillHub]: (input) => personalSkills.scanSkillHub(input),
+          [WS_METHODS.personalAgentInstallSkillHub]: (input) =>
+            personalSkills.installSkillHub(input),
+          [WS_METHODS.personalAgentUninstallSkill]: (input) => personalSkills.uninstallSkill(input),
+          [WS_METHODS.hermesListProfiles]: (input) => hermesProfilesAndRooms.listProfiles(input),
+          [WS_METHODS.hermesCreateProfile]: (input) => hermesProfilesAndRooms.createProfile(input),
+          [WS_METHODS.hermesGetDelegationRouting]: (input) =>
+            hermesProfilesAndRooms.getDelegationRouting(input.profileId),
+          [WS_METHODS.hermesUpdateDelegationRouting]: (input) =>
+            hermesProfilesAndRooms.updateDelegationRouting(input),
+          [WS_METHODS.hermesListRooms]: (input) => hermesProfilesAndRooms.listRooms(input),
+          [WS_METHODS.hermesCreateRoom]: (input) => hermesProfilesAndRooms.createRoom(input),
+          [WS_METHODS.hermesGetRoomLog]: (input) => hermesProfilesAndRooms.getRoomLog(input),
+          [WS_METHODS.hermesSendRoomMessage]: (input) =>
+            hermesProfilesAndRooms.sendRoomMessage(input),
+          [WS_METHODS.hermesStopRoom]: (input) => hermesProfilesAndRooms.stopRoom(input),
+          [WS_METHODS.hermesApproveRoom]: (input) =>
+            hermesProfilesAndRooms.approveRoomRequest(input),
+          [WS_METHODS.controlTowerGetSnapshot]: (input) => agentControlTower.getSnapshot(input),
+          [WS_METHODS.controlTowerRespondNeedsYou]: (input) =>
+            agentControlTower.respondNeedsYou(input),
+          [WS_METHODS.controlTowerGetSubagentTail]: (input) =>
+            agentControlTower.getSubagentTail(input),
+          [WS_METHODS.controlTowerSteerAgent]: (input) => agentControlTower.steerAgent(input),
+          [WS_METHODS.controlTowerInterruptAgent]: (input) =>
+            agentControlTower.interruptAgent(input),
+          [WS_METHODS.controlTowerAdoptSession]: (input) =>
+            externalSessionAdopter.adoptSession(input),
+          [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
+          [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
+          [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),
+          [WS_METHODS.directPushSetServiceAccount]: (input) => directPush.setServiceAccount(input),
+          [WS_METHODS.directPushSendTest]: (_input) => directPush.sendTest(),
+          [WS_METHODS.phoneDeviceRegister]: (input) => phoneDeviceBridge.register(input),
+          [WS_METHODS.phoneDeviceSubscribeRequests]: (input) =>
+            phoneDeviceBridge.subscribeRequests(input.deviceId),
+          [WS_METHODS.phoneDeviceSubmitResult]: (input) => phoneDeviceBridge.submitResult(input),
+          [WS_METHODS.phoneDeviceListDevices]: (_input) =>
+            phoneDeviceBridge.listDevices().pipe(Effect.map((devices) => ({ devices }))),
+          [WS_METHODS.phoneDeviceUpdateGrants]: (input) => phoneDeviceBridge.updateGrants(input),
+          [WS_METHODS.phoneDeviceListAuditLogs]: (_input) =>
+            phoneDeviceBridge.listAuditLogs().pipe(Effect.map((entries) => ({ entries }))),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
           [WS_METHODS.cloudInstallRelayClient]: (_input) =>
@@ -4725,6 +4867,7 @@ const layerWsRpc = (
                 input.resource._tag === "native-app-icon" ||
                 input.resource._tag === "environment-theme-background" ||
                 input.resource._tag === "tool-output-image" ||
+                input.resource._tag === "personal-file" ||
                 input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
                 // A network path is served only from the thread's project, looked up below.
                 (input.resource._tag === "media-file" &&

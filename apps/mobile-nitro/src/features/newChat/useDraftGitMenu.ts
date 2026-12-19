@@ -59,7 +59,7 @@ export function useDraftGitMenu(
   );
   if (project === null || environmentId === null || cwd === null) return null;
 
-  const isRepo = status?.isRepo ?? true;
+  const isRepo = status?.isRepo === true;
   const tracksRepositories = (project.trackedFolders?.length ?? 0) > 0;
   const repositoriesOnly = !isRepo && tracksRepositories;
   const resolved = isRepo

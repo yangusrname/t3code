@@ -458,6 +458,36 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
     "widget-delete",
   ),
+  phone_devices: tool(["List", "Listing", "Listed", "paired phones"], "device", "device"),
+  phone_calendar_events: tool(
+    ["Read", "Reading", "Read", "phone calendar events"],
+    "device",
+    "device",
+  ),
+  phone_calendar_create: tool(
+    ["Create", "Creating", "Created", "a phone calendar event"],
+    "device",
+    "device",
+  ),
+  phone_contacts_search: tool(
+    ["Search", "Searching", "Searched", "phone contacts"],
+    "device",
+    "device",
+  ),
+  phone_location: tool(["Read", "Reading", "Read", "phone location"], "device", "device"),
+  phone_alarm_create: tool(["Set", "Setting", "Set", "a phone alarm"], "device", "device"),
+  phone_timer_start: tool(["Start", "Starting", "Started", "a phone timer"], "device", "device"),
+  phone_clipboard_read: tool(["Read", "Reading", "Read", "phone clipboard"], "device", "device"),
+  phone_clipboard_write: tool(
+    ["Write", "Writing", "Wrote", "to phone clipboard"],
+    "device",
+    "device",
+  ),
+  phone_request_result: tool(
+    ["Check", "Checking", "Checked", "a phone device request"],
+    "device",
+    "device",
+  ),
   t3_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   t3_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],

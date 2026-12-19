@@ -12,41 +12,43 @@ import {
 } from "./navigationTabs.ts";
 
 describe("navigationTabs", () => {
-  it("defaults to Chats, PRs, Usage in the bar and Issues in Settings overflow", () => {
-    expect(resolveNavigationTabOrder(undefined)).toEqual(NAVIGATION_TAB_ORDER);
-    expect(visibleNavigationTabs(undefined, undefined, DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual([
-      "threads",
-      "pullRequests",
-      "usage",
+  it("defaults to chats, agents, code, hub and migrates legacy stored tab arrays without duplicates", () => {
+    expect(NAVIGATION_TAB_ORDER).toEqual(["chats", "agents", "code", "hub"]);
+    expect(DEFAULT_NAVIGATION_TAB_CAPACITY).toBe(4);
+    expect(resolveNavigationTabOrder(undefined)).toEqual(["chats", "agents", "code", "hub"]);
+    expect(resolveNavigationTabOrder(["threads", "pullRequests", "usage", "issues"])).toEqual([
+      "chats",
+      "code",
+      "hub",
+      "agents",
     ]);
-    expect(overflowNavigationTabs(undefined, undefined, DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual([
-      "issues",
+    expect(visibleNavigationTabs(undefined, [])).toEqual(["chats", "agents", "code", "hub"]);
+    expect(overflowNavigationTabs(undefined, [], DEFAULT_NAVIGATION_TAB_CAPACITY)).toEqual([]);
+  });
+
+  it("completes partial or unknown saved orders and migrates legacy keys without duplicates", () => {
+    expect(
+      resolveNavigationTabOrder(["issues", "unknown", 123, null, "threads", "issues"]),
+    ).toEqual(["code", "chats", "agents", "hub"]);
+    expect(resolveNavigationTabOrder(["hub", "pullRequests", "code", "usage"])).toEqual([
+      "hub",
+      "code",
+      "chats",
+      "agents",
     ]);
   });
 
-  it("completes partial or unknown saved orders without duplicates", () => {
-    expect(resolveNavigationTabOrder(["issues", "unknown", "threads", "issues"])).toEqual([
-      "issues",
-      "threads",
-      "pullRequests",
-      "usage",
+  it("toggles visibility and handles legacy hidden tab keys without hiding hub", () => {
+    const hidden = toggleNavigationTabVisibility([], "agents");
+    expect(resolveHiddenNavigationTabs(hidden)).toEqual(["agents"]);
+    expect(resolveHiddenNavigationTabs(["usage", "pullRequests", "issues", "unknown"])).toEqual([
+      "code",
     ]);
-  });
-
-  it("toggles visibility and promotes overflow tabs into the bar", () => {
-    const hidden = toggleNavigationTabVisibility([], "usage");
-    expect(resolveHiddenNavigationTabs(hidden)).toEqual(["usage"]);
-    expect(enabledNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([
-      "threads",
-      "pullRequests",
-      "issues",
-    ]);
-    expect(visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([
-      "threads",
-      "pullRequests",
-      "issues",
-    ]);
+    expect(toggleNavigationTabVisibility([], "hub")).toEqual([]);
+    expect(visibleNavigationTabs(undefined, ["usage"])).toEqual(["chats", "agents", "code", "hub"]);
+    expect(enabledNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual(["chats", "code", "hub"]);
+    expect(visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual(["chats", "code", "hub"]);
     expect(overflowNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([]);
-    expect(toggleNavigationTabVisibility(hidden, "usage")).toEqual([]);
+    expect(toggleNavigationTabVisibility(hidden, "agents")).toEqual([]);
   });
 });

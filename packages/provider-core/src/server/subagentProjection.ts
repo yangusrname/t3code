@@ -14,6 +14,7 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
+  ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
@@ -63,6 +64,7 @@ export function makeSubagentChildThread(input: {
   readonly now: DateTime.Utc;
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
+  readonly projectId?: ProjectId;
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, not its subagents.
   // Nor does a subagent take part in its parent's move, or join its group.
@@ -72,8 +74,17 @@ export function makeSubagentChildThread(input: {
     group: _group,
     ...inherited
   } = input.parentThread;
+  const isCrossProject =
+    input.projectId !== undefined && input.projectId !== input.parentThread.projectId;
   return {
     ...inherited,
+    ...(isCrossProject
+      ? {
+          projectId: input.projectId,
+          branch: null,
+          worktreePath: null,
+        }
+      : {}),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

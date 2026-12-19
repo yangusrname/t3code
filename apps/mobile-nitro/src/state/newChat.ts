@@ -1,6 +1,12 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -10,12 +16,14 @@ import {
   type ModelSelection,
   type OrchestrationMessageContext,
   ProjectId,
+  type ProviderInstanceId,
   type RuntimeMode,
   type ScopedThreadRef,
   type ServerConfig,
   ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { type ThreadDomain } from "@t3tools/shared/threadDomain";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -56,6 +64,7 @@ import { composerSettingsAtom, environmentProjects, environmentThreadShells } fr
  */
 export type NewChatDraft = {
   readonly threadId: ThreadId;
+  readonly domain: ThreadDomain;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   /** null follows the project's default (`defaultThreadEnvMode`). */
@@ -70,21 +79,39 @@ export type NewChatDraft = {
   readonly pullRequestReference?: string;
 };
 
-const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
-  threadId: ThreadId.make(randomUUID()),
-  environmentId: previous?.environmentId ?? null,
-  projectId: previous?.projectId ?? null,
-  workspaceMode: null,
-  baseBranch: null,
-  startFromOrigin: null,
-  repositories: null,
-});
+const freshDraft = (previous?: NewChatDraft, domain?: ThreadDomain): NewChatDraft => {
+  const resolvedDomain: ThreadDomain = domain ?? previous?.domain ?? "personal";
+  return {
+    threadId: ThreadId.make(randomUUID()),
+    domain: resolvedDomain,
+    environmentId: previous?.environmentId ?? null,
+    projectId: resolvedDomain === "coding" ? (previous?.projectId ?? null) : null,
+    workspaceMode: null,
+    baseBranch: null,
+    startFromOrigin: null,
+    repositories: null,
+  };
+};
 
 /** Points the draft at another project; its branch and repository picks belonged to the old one. */
-export function selectNewChatProject(environmentId: EnvironmentId, projectId: ProjectId): void {
-  if (appAtomRegistry.get(newChatDraftAtom) === null) beginNewChat();
-  updateNewChat({ environmentId, projectId, baseBranch: null, repositories: null });
+export function selectNewChatProject(
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  domain: ThreadDomain = "coding",
+): void {
+  if (appAtomRegistry.get(newChatDraftAtom) === null) {
+    beginNewChat({ domain, environmentId, projectId });
+    return;
+  }
+  updateNewChat({ domain, environmentId, projectId, baseBranch: null, repositories: null });
 }
+
+export type HomeDomainFilter = ThreadDomain | "all" | "external";
+
+export const homeDomainFilterAtom = Atom.make<HomeDomainFilter>("all").pipe(
+  Atom.keepAlive,
+  Atom.withLabel("nitro:home-domain-filter"),
+);
 
 export const newChatDraftAtom = Atom.make<NewChatDraft | null>(null).pipe(
   Atom.keepAlive,
@@ -201,11 +228,34 @@ export function newChatSent(threadId: ThreadId): Promise<void> {
   );
 }
 
-/** Opens a draft: reuses the last project when `useLastProjectForNewThreads` is enabled. */
-export function beginNewChat(): void {
+/** Opens a draft: defaults to personal without coding context, or coding with a project. */
+export function beginNewChat(options?: {
+  readonly domain?: ThreadDomain;
+  readonly environmentId?: EnvironmentId;
+  readonly projectId?: ProjectId;
+}): void {
+  const domain: ThreadDomain =
+    options?.domain ??
+    (options?.projectId !== undefined
+      ? "coding"
+      : appAtomRegistry.get(homeDomainFilterAtom) === "coding"
+        ? "coding"
+        : "personal");
+  if (options?.environmentId !== undefined || options?.projectId !== undefined) {
+    appAtomRegistry.set(newChatDraftAtom, {
+      ...freshDraft(undefined, domain),
+      environmentId: options.environmentId ?? null,
+      projectId: options.projectId ?? null,
+    });
+    return;
+  }
+  if (domain === "personal") {
+    appAtomRegistry.set(newChatDraftAtom, freshDraft(undefined, "personal"));
+    return;
+  }
   const preferences = readPreferences();
   if (!preferences.useLastProjectForNewThreads) {
-    appAtomRegistry.set(newChatDraftAtom, freshDraft());
+    appAtomRegistry.set(newChatDraftAtom, freshDraft(undefined, "coding"));
     return;
   }
   const previous = appAtomRegistry.get(newChatDraftAtom);
@@ -216,11 +266,11 @@ export function beginNewChat(): void {
           environmentId: EnvironmentId.make(remembered.environmentId),
           projectId: ProjectId.make(remembered.projectId),
         }
-      : previous !== null
+      : previous !== null && previous.domain === "coding"
         ? { environmentId: previous.environmentId, projectId: previous.projectId }
         : undefined;
   appAtomRegistry.set(newChatDraftAtom, {
-    ...freshDraft(),
+    ...freshDraft(undefined, "coding"),
     ...(seed === undefined ? {} : seed),
   });
 }
@@ -232,7 +282,7 @@ export function beginNewChatFromPullRequest(input: {
   readonly pullRequestReference: string;
 }): NewChatDraft {
   const draft: NewChatDraft = {
-    ...freshDraft(),
+    ...freshDraft(undefined, "coding"),
     environmentId: input.environmentId,
     projectId: input.projectId,
     workspaceMode: "worktree",
@@ -330,19 +380,78 @@ export async function startNewChat(input: {
   readonly tracksGitRepositories: boolean;
 }): Promise<{ readonly failure: string } | { readonly failure: null; readonly queued: boolean }> {
   const { draft, text } = input;
-  if (draft.environmentId === null || draft.projectId === null) {
-    return { failure: mNow(msg("Choose a project first.")) };
+  if (draft.environmentId === null) {
+    return {
+      failure: mNow(
+        draft.domain === "personal"
+          ? msg("Connect an environment first.")
+          : msg("Choose a project first."),
+      ),
+    };
   }
   const environmentId = draft.environmentId;
-  const project = appAtomRegistry.get(
-    environmentProjects.projectAtom({ environmentId, projectId: draft.projectId }),
-  );
-  if (project === null) return { failure: mNow(msg("This project is not loaded yet.")) };
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
   const settings = appAtomRegistry.get(
     composerSettingsAtom({ environmentId, threadId: draft.threadId }),
   );
-  const modelSelection = settings.modelSelection ?? defaultNewThreadModel(config, project);
+
+  let project: EnvironmentProject | null = null;
+  let projectId: ProjectId;
+  let projectTitle: string;
+  let projectCwd: string;
+  let ensuredProviderInstanceId: ProviderInstanceId | null = null;
+
+  if (draft.domain === "personal" && draft.projectId === null) {
+    const ensured = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.ensurePersonalAgentWorkspace,
+      {
+        environmentId,
+        input: { autoConfigureHermes: true },
+      },
+      { reportFailure: false },
+    );
+    if (ensured._tag !== "Success") {
+      if (isAtomCommandInterrupted(ensured)) {
+        return { failure: mNow(msg("Cancelled.")) };
+      }
+      return {
+        failure:
+          errorDisplayMessage(squashAtomCommandFailure(ensured), mNow) ??
+          mNow(msg("Could not start a personal chat.")),
+      };
+    }
+    projectId = ensured.value.projectId;
+    ensuredProviderInstanceId = ensured.value.providerInstanceId;
+    project = appAtomRegistry.get(environmentProjects.projectAtom({ environmentId, projectId }));
+    projectTitle = project?.title ?? (ensured.value.displayName || mNow(msg("Personal Agent")));
+    projectCwd = project?.workspaceRoot ?? config?.settings.personalAgent.workspacePath ?? "";
+  } else {
+    if (draft.projectId === null) {
+      return { failure: mNow(msg("Choose a project first.")) };
+    }
+    project = appAtomRegistry.get(
+      environmentProjects.projectAtom({ environmentId, projectId: draft.projectId }),
+    );
+    if (project === null) return { failure: mNow(msg("This project is not loaded yet.")) };
+    projectId = project.id;
+    projectTitle = project.title;
+    projectCwd = project.workspaceRoot;
+  }
+
+  const ensuredProvider =
+    ensuredProviderInstanceId === null
+      ? undefined
+      : config?.providers.find((provider) => provider.instanceId === ensuredProviderInstanceId);
+  const ensuredDefaultModel =
+    ensuredProvider?.models.find((model) => model.isDefault)?.slug ??
+    ensuredProvider?.models[0]?.slug;
+  const ensuredModelSelection =
+    ensuredProviderInstanceId !== null && ensuredDefaultModel !== undefined
+      ? { instanceId: ensuredProviderInstanceId, model: ensuredDefaultModel }
+      : null;
+  const modelSelection =
+    settings.modelSelection ?? ensuredModelSelection ?? defaultNewThreadModel(config, project);
   if (modelSelection === null) {
     return { failure: mNow(msg("No model is available on this environment.")) };
   }
@@ -351,13 +460,18 @@ export async function startNewChat(input: {
     managedRuntimeModeDenial(config?.managedPolicy, settings.runtimeMode) === undefined
       ? settings.runtimeMode
       : defaultNewThreadRuntimeMode(config, project);
-  const canWorktree = input.isGitRepo !== false || input.tracksGitRepositories;
+  const isPersonal = draft.domain === "personal";
+  const canWorktree = !isPersonal && (input.isGitRepo !== false || input.tracksGitRepositories);
   const workspaceMode = canWorktree
     ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
     : "local";
-  const branch =
-    workspaceMode === "worktree" ? (draft.baseBranch ?? input.currentBranch) : input.currentBranch;
+  const branch = isPersonal
+    ? null
+    : workspaceMode === "worktree"
+      ? (draft.baseBranch ?? input.currentBranch)
+      : input.currentBranch;
   const startFromOrigin =
+    !isPersonal &&
     input.isGitRepo !== false &&
     (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
   // Context chips added to the draft, such as the pull request it starts from.
@@ -379,9 +493,9 @@ export async function startNewChat(input: {
     modelSelection,
     runtimeMode,
     interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-    projectId: project.id,
-    projectTitle: project.title,
-    projectCwd: project.workspaceRoot,
+    projectId,
+    projectTitle,
+    projectCwd,
     workspaceMode,
     branch,
     startFromOrigin,
@@ -398,9 +512,9 @@ export async function startNewChat(input: {
   armLiveActivityForLocalWork({
     environmentId,
     threadTitle: title,
-    projectTitle: project.title,
+    projectTitle,
   });
-  if (!isScratchProject(project, config?.scratchWorkspaceRoot)) {
+  if (!isPersonal && project !== null && !isScratchProject(project, config?.scratchWorkspaceRoot)) {
     const last = readPreferences().lastThreadProject;
     if (last?.environmentId !== environmentId || last?.projectId !== project.id) {
       void savePreferences({ lastThreadProject: { environmentId, projectId: project.id } });

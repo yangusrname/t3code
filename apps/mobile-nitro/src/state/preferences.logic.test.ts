@@ -106,8 +106,8 @@ describe("decodePreferences", () => {
       labsWarningAccepted: true,
       useLastProjectForNewThreads: false,
       lastThreadProject: { environmentId: "env-1", projectId: "proj-1" },
-      navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
-      hiddenNavigationTabs: ["usage"],
+      navigationTabOrder: ["chats", "code", "hub", "agents"],
+      hiddenNavigationTabs: ["agents"],
       threadSwipes: { full: "pin", secondary: "copy-thread" },
       threadRowLayout: {
         top: ["projectIcon", "title:truncate", "time"],
@@ -145,6 +145,17 @@ describe("decodePreferences", () => {
       usageLimitsShowUsed: true,
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);
+  });
+
+  it("migrates legacy navigation tab arrays without duplicates and never hides hub", () => {
+    const decoded = decodePreferences(
+      JSON.stringify({
+        navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
+        hiddenNavigationTabs: ["usage", "pullRequests", "issues", "unknown"],
+      }),
+    );
+    expect(decoded.navigationTabOrder).toEqual(["chats", "code", "hub"]);
+    expect(decoded.hiddenNavigationTabs).toEqual(["code"]);
   });
 });
 

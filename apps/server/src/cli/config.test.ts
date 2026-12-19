@@ -12,6 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -274,6 +275,42 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       expect(desktop.devAuthToken).toBeUndefined();
       expect(staticWeb.devAuthToken).toBeUndefined();
     }),
+  );
+
+  it.effect(
+    "accepts T3CODE_PERSONAL_AUTH_TOKEN in production web and desktop modes and redacts <32 char errors",
+    () =>
+      Effect.gen(function* () {
+        const baseDir = yield* FileSystem.FileSystem.pipe(
+          Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-cli-personal-auth-" })),
+        );
+        const resolveWithEnv = (env: Record<string, string>, mode: "web" | "desktop") =>
+          resolveServerConfig(
+            { ...minimalWebFlags(baseDir), mode: Option.some(mode) },
+            Option.none(),
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
+                NetService.layer,
+              ),
+            ),
+          );
+
+        const shortValue = "short-personal-secret-value";
+        const failed = yield* Effect.flip(
+          resolveWithEnv({ T3CODE_PERSONAL_AUTH_TOKEN: shortValue }, "web"),
+        );
+        expect(String(failed)).not.toContain(shortValue);
+        const serialized = yield* encodeUnknownJson(failed);
+        expect(serialized).not.toContain(shortValue);
+
+        const valid = "p".repeat(36);
+        const prodWeb = yield* resolveWithEnv({ T3CODE_PERSONAL_AUTH_TOKEN: valid }, "web");
+        const prodDesktop = yield* resolveWithEnv({ T3CODE_PERSONAL_AUTH_TOKEN: valid }, "desktop");
+        expect(Redacted.value(prodWeb.personalAuthToken!)).toBe(valid);
+        expect(Redacted.value(prodDesktop.personalAuthToken!)).toBe(valid);
+      }),
   );
 
   it.effect("applies flag then env precedence over bootstrap envelope values", () =>

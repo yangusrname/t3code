@@ -183,7 +183,7 @@ export function PullRequestsScreen() {
   const insets = useSafeArea("left", "right", "bottom");
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const splitRole = useSplitRole();
-  const selectedSplitDetail = useSelectedSplitDetail("PullRequests");
+  const selectedSplitDetail = useSelectedSplitDetail("CodeTab");
   const selectedPrKey =
     splitRole === "sidebar" &&
     selectedSplitDetail?.name === "PullRequest" &&

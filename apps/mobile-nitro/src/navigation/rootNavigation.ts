@@ -236,15 +236,15 @@ export function toggleActiveInspector(): boolean {
 /** Navigates to NewChat using the already-prepared `newChatDraftAtom`. */
 export function openNewChatWithDraft(): void {
   if (container === null || !container.isReady()) return;
-  const targetTab: keyof TabRoutes = hasTab("Chats") ? "Chats" : "SettingsTab";
+  const targetTab: keyof TabRoutes = hasTab("Chats") ? "Chats" : "HubTab";
   showDetailInTab(targetTab, { name: "NewChat" }, [], (route) => route.name === "NewChat");
 }
 
-/** Opens a scheduled task in Settings, with the ScheduledTasks list underneath it. */
+/** Opens a scheduled task in Hub's Settings stack, with the ScheduledTasks list underneath it. */
 export function openScheduledTask(environmentId: EnvironmentId, taskId: ScheduledTaskId): void {
   if (container === null || !container.isReady()) return;
   showDetailInTab(
-    "SettingsTab",
+    "HubTab",
     { name: "ScheduledTasks" },
     [{ name: "ScheduledTask", params: { environmentId, taskId } }],
     (route) =>
@@ -350,7 +350,7 @@ const routeParams = (route: { readonly params?: object }) =>
   (route.params ?? {}) as Readonly<Record<string, unknown>>;
 
 function isThreadOnActiveStack(ref: ScopedThreadRef): boolean {
-  const chats = stackOf(hasTab("Chats") ? "Chats" : "SettingsTab");
+  const chats = stackOf(hasTab("Chats") ? "Chats" : "HubTab");
   if (!chats) return false;
   return chats.routes.some(
     (route) =>
@@ -406,25 +406,18 @@ export function openAppLink(link: AppLink): void {
   }
   switch (link.kind) {
     case "chats":
-      container.navigate("Tabs", { screen: hasTab("Chats") ? "Chats" : "SettingsTab" });
+      container.navigate("Tabs", { screen: hasTab("Chats") ? "Chats" : "HubTab" });
       return;
     case "usage":
-      if (hasTab("UsageTab")) {
-        container.navigate("Tabs", { screen: "UsageTab" });
-      } else {
-        showDetailInTab(
-          "SettingsTab",
-          { name: "OverflowUsage" },
-          [],
-          (route) => route.name === "OverflowUsage",
-        );
-      }
+      showDetailInTab("HubTab", { name: "Usage" }, [], (route) => route.name === "Usage");
       return;
     case "workflows":
-      selectForgeList("workflows");
-      container.navigate("Tabs", {
-        screen: hasTab("PullRequests") ? "PullRequests" : "SettingsTab",
-      });
+      if (hasTab("CodeTab")) {
+        selectForgeList("workflows");
+        container.navigate("Tabs", { screen: "CodeTab" });
+      } else {
+        showDetailInTab("HubTab", { name: "Workflows" }, [], (route) => route.name === "Workflows");
+      }
       return;
     case "workflow-run": {
       const params = {
@@ -433,7 +426,7 @@ export function openAppLink(link: AppLink): void {
         title: m(msg("Workflow")),
       };
       showDetailInTab(
-        hasTab("PullRequests") ? "PullRequests" : "SettingsTab",
+        hasTab("CodeTab") ? "CodeTab" : "HubTab",
         { name: "WorkflowRun", params },
         [],
         (route) =>
@@ -519,7 +512,7 @@ export function openAppLink(link: AppLink): void {
         routeParams(route).environmentId === link.environmentId &&
         routeParams(route).threadId === link.threadId;
       // An unmounted tab gets its stack on a later state change, which resolves the prompt then.
-      const tab = hasTab("Chats") ? "Chats" : "SettingsTab";
+      const tab = hasTab("Chats") ? "Chats" : "HubTab";
       const tabMounted = stackOf(tab) !== undefined;
       showDetailInTab(
         tab,
@@ -548,8 +541,9 @@ export function openAppLink(link: AppLink): void {
         number: link.number,
         title: `#${link.number}`,
       };
+      selectForgeList("pulls");
       showDetailInTab(
-        hasTab("PullRequests") ? "PullRequests" : "SettingsTab",
+        hasTab("CodeTab") ? "CodeTab" : "HubTab",
         { name: "PullRequest", params },
         [],
         (route) =>
@@ -570,11 +564,8 @@ export function openAppLink(link: AppLink): void {
         issueKey: link.issueKey,
         title: `#${link.issueKey}`,
       };
-      const targetTab: keyof TabRoutes = hasTab("IssuesTab")
-        ? "IssuesTab"
-        : hasTab("PullRequests")
-          ? "PullRequests"
-          : "SettingsTab";
+      selectForgeList("issues");
+      const targetTab: keyof TabRoutes = hasTab("CodeTab") ? "CodeTab" : "HubTab";
       showDetailInTab(
         targetTab,
         { name: "Issue", params },
@@ -592,7 +583,7 @@ export function openAppLink(link: AppLink): void {
         const environmentId = resolveScheduledTaskEnvironmentId(link.screen.environmentId);
         if (environmentId === null) {
           showDetailInTab(
-            "SettingsTab",
+            "HubTab",
             { name: "ScheduledTasks" },
             [],
             (route) => route.name === "ScheduledTasks",
@@ -601,7 +592,7 @@ export function openAppLink(link: AppLink): void {
         }
         const taskParams = { environmentId, taskId: null };
         showDetailInTab(
-          "SettingsTab",
+          "HubTab",
           { name: "ScheduledTasks" },
           [{ name: "ScheduledTask", params: taskParams }],
           (route) =>
@@ -613,14 +604,14 @@ export function openAppLink(link: AppLink): void {
       }
       const { name, ...params } = link.screen;
       if (name === "Settings") {
-        container.navigate("Tabs", { screen: "SettingsTab" });
+        showDetailInTab("HubTab", { name: "Settings" }, [], (route) => route.name === "Settings");
         return;
       }
-      const stack = stackOf("SettingsTab");
+      const stack = stackOf("HubTab");
       const top = stack === undefined ? undefined : topOf(stack);
       // A pairing link over an open Add Environment form fills that form instead of stacking another.
       if (name === "AddEnvironment" && stack !== undefined && top?.name === "AddEnvironment") {
-        container.navigate("Tabs", { screen: "SettingsTab" });
+        container.navigate("Tabs", { screen: "HubTab" });
         container.dispatch({
           type: "SET_PARAMS",
           payload: { params },
@@ -634,7 +625,7 @@ export function openAppLink(link: AppLink): void {
           ? { ...params, environmentId: EnvironmentId.make(params.environmentId) }
           : params;
       showDetailInTab(
-        "SettingsTab",
+        "HubTab",
         {
           name,
           ...(Object.keys(environmentParams).length > 0 ? { params: environmentParams } : {}),

@@ -1,3 +1,4 @@
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
@@ -67,10 +68,13 @@ import {
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
+  hasEnabledHermesProvider,
+  isHermesProviderInstance,
   type ProjectId,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
+import { classifyThreadDomain } from "@t3tools/shared/threadDomain";
 import { msg } from "gt-i18n";
 import {
   useCallback,
@@ -107,10 +111,11 @@ import {
 import type { DetailRoutes } from "../../routes.ts";
 import {
   beginNewChat,
+  type HomeDomainFilter,
+  homeDomainFilterAtom,
   newChatDraftAtom,
   type PendingTask,
   pendingTasksAtom,
-  selectNewChatProject,
 } from "../../state/newChat.ts";
 import {
   showMoreOlderSettled,
@@ -121,6 +126,7 @@ import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   environmentOperateScopesAtom,
+  environmentServerConfigsAtom,
   threadShellSyncAtom,
   threadListEnvironmentsAtom,
   useDeadlinePassed,
@@ -129,6 +135,8 @@ import {
   workspaceConnections,
   workspaceStateAtom,
 } from "../../state/threadList.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { serverEnvironment } from "../../state/server.ts";
 import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutbox.ts";
 import { pendingThreadOrderAtom } from "../../state/threadOrder.ts";
 import {
@@ -148,9 +156,13 @@ import {
   NavigationBar,
   useSearchField,
 } from "../../ui/NavigationBar.tsx";
+import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
+import { HomeExternalSessionsCard } from "../agents/HomeExternalSessionsCard.tsx";
+import { HomeAgentRoomsCard } from "../personalAgent/HomeAgentRoomsCard.tsx";
+import { PersonalAgentCard } from "./PersonalAgentCard.tsx";
 import * as Actions from "./threadListActions.ts";
 import { ThreadListSelectionBar } from "./ThreadListSelectionBar.tsx";
 import { ThreadSearchRecents } from "./ThreadSearchRecents.tsx";
@@ -192,6 +204,16 @@ import {
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
+
+function isExternalThread(thread: EnvironmentThreadShell): boolean {
+  return (
+    thread.linkOrigin != null ||
+    thread.delegatedFrom != null ||
+    thread.source.creationSource === "mcp" ||
+    thread.source.creationSource === "provider" ||
+    thread.source.creationSource === "server"
+  );
+}
 
 type ShelfKind = "working" | "snoozed" | "settled";
 
@@ -616,6 +638,10 @@ function ChatsContent() {
       : null;
   const selectedThreadKey = useSidebarRowThreadKey(openSplitThreadKey);
   const [query, setQuery] = useState("");
+  const domainFilter = useAtomValue(homeDomainFilterAtom);
+  const setDomainFilter = useCallback((next: HomeDomainFilter) => {
+    appAtomRegistry.set(homeDomainFilterAtom, next);
+  }, []);
   const searchQuery = query.trim();
   const searching = searchQuery !== "";
   // Results read live rows, so the held list is off screen and catches up meanwhile.
@@ -627,7 +653,101 @@ function ChatsContent() {
     focused,
   );
   const launching = useAtomValueWhileVisible(launchingChatsAtom, focused);
-  const threads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const serverConfigs = useAtomValueWhileVisible(environmentServerConfigsAtom, focused);
+  const [personalAgentBusy, setPersonalAgentBusy] = useState(false);
+  const allThreads = useMemo(() => withLaunchingThreads(shells, launching), [shells, launching]);
+  const personalAgentEntry = useMemo(() => {
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (config.settings.personalAgent.enabled) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
+    for (const [environmentId, config] of serverConfigs.entries()) {
+      if (hasEnabledHermesProvider(config.settings.providerInstances)) {
+        return { environmentId, settings: config.settings.personalAgent };
+      }
+    }
+    const first = serverConfigs.entries().next();
+    if (!first.done) {
+      return {
+        environmentId: first.value[0],
+        settings: first.value[1].settings.personalAgent,
+      };
+    }
+    return null;
+  }, [serverConfigs]);
+  const personalAgentThreadKey =
+    personalAgentEntry?.settings.enabled && personalAgentEntry.settings.threadId !== null
+      ? `${personalAgentEntry.environmentId}:${personalAgentEntry.settings.threadId}`
+      : null;
+  const personalAgentHistoryThreads = useMemo(() => {
+    if (!personalAgentEntry?.settings.enabled) return [];
+    const targetProjectId = personalAgentEntry.settings.projectId;
+    const targetThreadId = personalAgentEntry.settings.threadId;
+    const matches = allThreads.filter(
+      (thread) =>
+        thread.environmentId === personalAgentEntry.environmentId &&
+        ((targetProjectId !== null && thread.projectId === targetProjectId) ||
+          (targetThreadId !== null && thread.id === targetThreadId)),
+    );
+    return matches.toSorted((left, right) => {
+      const rightTime = Date.parse(right.updatedAt);
+      const leftTime = Date.parse(left.updatedAt);
+      if (Number.isFinite(rightTime) && Number.isFinite(leftTime) && rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      return right.updatedAt.localeCompare(left.updatedAt);
+    });
+  }, [allThreads, personalAgentEntry]);
+  const personalAgentThread = useMemo(
+    () =>
+      (personalAgentThreadKey === null
+        ? null
+        : (personalAgentHistoryThreads.find(
+            (thread) => `${thread.environmentId}:${thread.id}` === personalAgentThreadKey,
+          ) ?? null)) ??
+      personalAgentHistoryThreads[0] ??
+      null,
+    [personalAgentHistoryThreads, personalAgentThreadKey],
+  );
+  const personalAgentThreadKeys = useMemo(() => {
+    const keys = new Set<string>(
+      personalAgentHistoryThreads.map((thread) => `${thread.environmentId}:${thread.id}`),
+    );
+    if (personalAgentThreadKey !== null) {
+      keys.add(personalAgentThreadKey);
+    }
+    return keys;
+  }, [personalAgentHistoryThreads, personalAgentThreadKey]);
+  const threads = useMemo(() => {
+    if (domainFilter === "all") {
+      return personalAgentThreadKeys.size === 0 || searching
+        ? allThreads
+        : allThreads.filter(
+            (thread) => !personalAgentThreadKeys.has(`${thread.environmentId}:${thread.id}`),
+          );
+    }
+    if (domainFilter === "external") {
+      return allThreads.filter(isExternalThread);
+    }
+    return allThreads.filter((thread) => {
+      const config = serverConfigs.get(thread.environmentId);
+      const isHermesProvider = isHermesProviderInstance(
+        thread.providerInstanceId !== null
+          ? config?.settings.providerInstances[thread.providerInstanceId]
+          : undefined,
+      );
+      const domain = classifyThreadDomain({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        personalProjectId: config?.settings.personalAgent.projectId ?? null,
+        personalThreadId: config?.settings.personalAgent.threadId ?? null,
+        providerInstanceId: thread.providerInstanceId,
+        isHermesProvider,
+      });
+      return domain === domainFilter;
+    });
+  }, [allThreads, domainFilter, personalAgentThreadKeys, searching, serverConfigs]);
   const activeDraftKey = useAtomValue(newChatDraftAtom, (draft) =>
     inSidebar && selectedSplitDetail?.name === "NewChat" && draft !== null
       ? `${draft.environmentId}:${draft.threadId}`
@@ -1266,8 +1386,11 @@ function ChatsContent() {
     });
   }, []);
   const startNewThreadInProject = useCallback((project: HomeProjectScope["representative"]) => {
-    beginNewChat();
-    selectNewChatProject(project.environmentId, project.id);
+    beginNewChat({
+      domain: "coding",
+      environmentId: project.environmentId,
+      projectId: project.id,
+    });
     openNewChatWithDraft();
   }, []);
   const olderSettledState = olderSettledShelf.loading
@@ -1317,10 +1440,25 @@ function ChatsContent() {
                       : m(msg`No threads in ${{ name: selectedEnvironmentLabel }}`),
                   detail: m(msg("Choose another environment or create a new task.")),
                 }
-              : {
-                  title: m(msg("No threads yet")),
-                  detail: m(msg("Create a task to start a new coding session.")),
-                };
+              : domainFilter === "personal"
+                ? {
+                    title: m(msg("No personal chats yet")),
+                    detail: m(msg("Start a chat with your personal agent.")),
+                  }
+                : domainFilter === "coding"
+                  ? {
+                      title: m(msg("No coding threads yet")),
+                      detail: m(msg("Open a project to start a coding session.")),
+                    }
+                  : domainFilter === "external"
+                    ? {
+                        title: m(msg("No external threads yet")),
+                        detail: m(msg("Threads started via MCP, links, or providers appear here.")),
+                      }
+                    : {
+                        title: m(msg("No threads yet")),
+                        detail: m(msg("Start a personal chat or open a project to begin.")),
+                      };
 
   const [rows] = useState(() => new ListDataSource<Rows>({ isContentEqualByType: rowContent }));
   const [noticeClearance, setNoticeClearance] = useState(0);
@@ -1373,6 +1511,7 @@ function ChatsContent() {
   );
 
   const hasAnyThreads =
+    domainFilter !== "all" ||
     threads.some((thread) => thread.archivedAt === null) ||
     allPendingTasks.length > 0 ||
     layout.settledCount > 0 ||
@@ -1721,6 +1860,109 @@ function ChatsContent() {
     );
   };
 
+  const handleOpenPersonalAgent = useCallback(() => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    if (personalAgentThread !== null) {
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: personalAgentThread.environmentId,
+        threadId: personalAgentThread.id,
+        title: personalAgentEntry.settings.displayName.trim() || m(msg("Personal Agent")),
+        subtitle: "",
+      });
+      return;
+    }
+    setPersonalAgentBusy(true);
+    void runAtomCommand(appAtomRegistry, serverEnvironment.ensurePersonalAgent, {
+      environmentId: personalAgentEntry.environmentId,
+      input: { autoConfigureHermes: true },
+    }).then((result) => {
+      setPersonalAgentBusy(false);
+      if (result._tag !== "Success") return;
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: personalAgentEntry.environmentId,
+        threadId: result.value.threadId,
+        title: result.value.displayName,
+        subtitle: "",
+      });
+    });
+  }, [m, personalAgentBusy, personalAgentEntry, personalAgentThread, splitRole, stackNavigation]);
+
+  const handleRolloverPersonalAgent = useCallback(() => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    setPersonalAgentBusy(true);
+    void runAtomCommand(appAtomRegistry, serverEnvironment.rolloverPersonalAgent, {
+      environmentId: personalAgentEntry.environmentId,
+      input: { archivePrevious: false },
+    }).then((result) => {
+      setPersonalAgentBusy(false);
+      if (result._tag !== "Success") return;
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: personalAgentEntry.environmentId,
+        threadId: result.value.threadId,
+        title: personalAgentEntry.settings.displayName.trim() || m(msg("Personal Agent")),
+        subtitle: "",
+      });
+    });
+  }, [m, personalAgentBusy, personalAgentEntry, splitRole, stackNavigation]);
+
+  const handleOpenPersonalAgentHub = useCallback(() => {
+    if (!personalAgentEntry || personalAgentBusy) return;
+    selectSplitDetail<DetailRoutes, "PersonalAgentHub">(
+      stackNavigation,
+      splitRole,
+      "PersonalAgentHub",
+      {
+        environmentId: personalAgentEntry.environmentId,
+      },
+    );
+  }, [personalAgentBusy, personalAgentEntry, splitRole, stackNavigation]);
+
+  const handleSelectPersonalAgentHistoryThread = useCallback(
+    (session: EnvironmentThreadShell) => {
+      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+        environmentId: session.environmentId,
+        threadId: session.id,
+        title:
+          session.title.trim() ||
+          personalAgentEntry?.settings.displayName.trim() ||
+          m(msg("Personal Agent")),
+        subtitle: "",
+      });
+      if (
+        !personalAgentEntry ||
+        personalAgentEntry.settings.threadId === session.id ||
+        !(operateScopes.get(session.environmentId)?.canOperate ?? false)
+      ) {
+        return;
+      }
+      void runAtomCommand(appAtomRegistry, serverEnvironment.selectPersonalAgentThread, {
+        environmentId: session.environmentId,
+        input: { threadId: session.id },
+      });
+    },
+    [m, operateScopes, personalAgentEntry, splitRole, stackNavigation],
+  );
+
+  const handleArchivePersonalAgentHistoryThread = useCallback(
+    (session: EnvironmentThreadShell) => {
+      if (!personalAgentEntry || !(operateScopes.get(session.environmentId)?.canOperate ?? false)) {
+        return;
+      }
+      const isCurrentActive = personalAgentEntry.settings.threadId === session.id;
+      const nextSession = isCurrentActive
+        ? (personalAgentHistoryThreads.find((candidate) => candidate.id !== session.id) ?? null)
+        : null;
+      void Actions.archiveThreads([session]);
+      if (isCurrentActive && nextSession !== null) {
+        void runAtomCommand(appAtomRegistry, serverEnvironment.selectPersonalAgentThread, {
+          environmentId: nextSession.environmentId,
+          input: { threadId: nextSession.id },
+        });
+      }
+    },
+    [operateScopes, personalAgentEntry, personalAgentHistoryThreads],
+  );
+
   return (
     <View layout={{ flex: 1 }} style={{ background: inSidebar ? theme.drawer : theme.screen }}>
       {focused ? null : <HiddenInboxObserver searching={searching} />}
@@ -1763,6 +2005,95 @@ function ChatsContent() {
           : {})}
         railCompose
       />
+      {!searching && !selectionMode ? (
+        <View
+          layout={{
+            paddingLeft: 16,
+            paddingRight: 16,
+            paddingTop: 6,
+            paddingBottom: 6,
+          }}
+        >
+          <SegmentedControl
+            compact
+            options={[
+              { value: "all" as const, label: m(msg({ context: "thread domain filter" })`All`) },
+              {
+                value: "personal" as const,
+                label: m(msg({ context: "thread domain filter" })`Personal`),
+              },
+              {
+                value: "coding" as const,
+                label: m(msg({ context: "thread domain filter" })`Coding`),
+              },
+              {
+                value: "external" as const,
+                label: m(msg({ context: "thread domain filter" })`External`),
+              },
+            ]}
+            selected={domainFilter}
+            onSelect={setDomainFilter}
+          />
+        </View>
+      ) : null}
+      {personalAgentEntry !== null && domainFilter === "all" && !searching && !selectionMode ? (
+        <PersonalAgentCard
+          settings={personalAgentEntry.settings}
+          thread={personalAgentThread}
+          historyThreads={personalAgentHistoryThreads}
+          selectedThreadKey={selectedThreadKey}
+          isActive={selectedThreadKey !== null && personalAgentThreadKeys.has(selectedThreadKey)}
+          isBusy={personalAgentBusy}
+          canOperate={operateScopes.get(personalAgentEntry.environmentId)?.canOperate ?? false}
+          sidebarPane={inSidebar}
+          onOpen={handleOpenPersonalAgent}
+          onNewConversation={handleRolloverPersonalAgent}
+          onOpenHub={handleOpenPersonalAgentHub}
+          onSelectHistoryThread={handleSelectPersonalAgentHistoryThread}
+          onArchiveHistoryThread={handleArchivePersonalAgentHistoryThread}
+        />
+      ) : null}
+      {personalAgentEntry !== null &&
+      (domainFilter === "all" || domainFilter === "personal") &&
+      !searching &&
+      !selectionMode ? (
+        <HomeAgentRoomsCard
+          environmentId={personalAgentEntry.environmentId}
+          canOperate={operateScopes.get(personalAgentEntry.environmentId)?.canOperate ?? false}
+          sidebarPane={inSidebar}
+          onOpenRoom={(roomId, title) =>
+            selectSplitDetail<DetailRoutes, "HermesRoom">(
+              stackNavigation,
+              splitRole,
+              "HermesRoom",
+              {
+                environmentId: personalAgentEntry.environmentId,
+                roomId,
+                title,
+              },
+            )
+          }
+        />
+      ) : null}
+      {domainFilter === "external" &&
+      !searching &&
+      !selectionMode &&
+      (personalAgentEntry?.environmentId ?? connectedEnvironments[0]?.environmentId) ? (
+        <HomeExternalSessionsCard
+          environmentId={
+            personalAgentEntry?.environmentId ?? connectedEnvironments[0]!.environmentId
+          }
+          onOpenThread={(environmentId, threadId, title, subtitle, readOnlyWhileRunning) =>
+            selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+              environmentId,
+              threadId,
+              title,
+              subtitle,
+              ...(readOnlyWhileRunning ? { readOnlyWhileRunning: true } : {}),
+            })
+          }
+        />
+      ) : null}
       {hasAnyThreads ? (
         chatsList
       ) : (

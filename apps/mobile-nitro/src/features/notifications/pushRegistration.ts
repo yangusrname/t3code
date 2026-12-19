@@ -481,7 +481,7 @@ export function refreshPushRegistration(): Promise<boolean> {
   return running;
 }
 
-/** Updates this device's relay registration with the new Live Activity preference immediately. */
+/** Updates this device's push registration with the new Live Activity preference immediately. */
 export async function updateLiveActivityRegistrationPreference(enabled: boolean): Promise<void> {
   liveActivitiesOverride = enabled;
   acceptedSignature = null;
@@ -490,17 +490,16 @@ export async function updateLiveActivityRegistrationPreference(enabled: boolean)
       await t3Platform().endAllAgentLiveActivities();
     } catch {}
   }
-  if (session === null) return;
+  if (session === null) {
+    if (lastDirectPushEnvironmentIds.length > 0) {
+      await syncDirectPushEnvironments(lastDirectPushEnvironmentIds);
+    }
+    return;
+  }
   await registerInOrder(enabled);
   if (enabled) {
     void reconcileAgentActivityAndLiveActivities().catch(() => undefined);
   }
-}
-
-/** Reads a fresh Clerk relay token from the active T3 Connect session, or null when signed out. */
-export async function readPushSessionClerkToken(): Promise<string | null> {
-  if (session === null) return null;
-  return session.readClerkToken().catch(() => null);
 }
 
 /** Follows the T3 Connect session: registers on sign-in, stops on sign-out. */
@@ -578,6 +577,59 @@ export async function readNotificationPermission(): Promise<NotificationPermissi
 /** Asks for notification access when undetermined, and registers the token once granted. */
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
   const permission = toPermission(await t3Platform().requestNotificationPermission());
-  if (permission === "granted") await refreshPushRegistration();
+  if (permission === "granted") {
+    await refreshPushRegistration();
+    await syncDirectPushEnvironments(lastDirectPushEnvironmentIds);
+  }
   return permission;
+}
+
+let lastDirectPushEnvironmentIds: ReadonlyArray<EnvironmentId> = [];
+const registeredDirectPushTokens = new Map<string, string>();
+
+/**
+ * Registers this device's FCM/APNs token directly with connected self-hosted T3 Servers so
+ * forked/self-built clients receive native push notifications without official T3 Connect Relay.
+ */
+export async function syncDirectPushEnvironments(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): Promise<void> {
+  lastDirectPushEnvironmentIds = environmentIds;
+  if (environmentIds.length === 0) return;
+  const pushToken = await readPushToken();
+  if (!pushToken) return;
+  const deviceId = loadOrCreateDeviceId();
+  const platform = Platform.OS === "ios" ? "ios" : "android";
+  const build = t3Platform().getAppBuild();
+  const packageName = Platform.OS === "android" ? build.bundleId || null : null;
+  const appVersion = build.version || null;
+  const label = build.deviceName.trim() || null;
+  const ongoingEnabled = isLiveActivitiesEnabled();
+
+  for (const environmentId of environmentIds) {
+    const signature = `${deviceId}:${pushToken}:${ongoingEnabled ? "1" : "0"}`;
+    if (registeredDirectPushTokens.get(environmentId) === signature) continue;
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.registerDirectPushDevice,
+      {
+        environmentId,
+        input: {
+          deviceId,
+          platform,
+          pushToken,
+          packageName,
+          appVersion,
+          label,
+          ongoingEnabled,
+        },
+      },
+    );
+    if (result._tag === "Success") {
+      registeredDirectPushTokens.set(environmentId, signature);
+      if (appAtomRegistry.get(pushRegistrationAtom).status !== "registered") {
+        setState({ status: "registered", withPushToken: true });
+      }
+    }
+  }
 }

@@ -48,7 +48,10 @@ import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
-import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
+import {
+  REUSABLE_DEV_SESSION_EXPIRES_AT,
+  resolveStaticEnvironmentAuth,
+} from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -863,7 +866,7 @@ export const make = Effect.gen(function* () {
   const descriptor = yield* policy.getDescriptor();
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
-  const devAuth = resolveReusableDevAuth(config);
+  const staticAuth = resolveStaticEnvironmentAuth(config);
 
   const authenticateToken = (
     token: string,
@@ -900,11 +903,11 @@ export const make = Effect.gen(function* () {
       sessions.legacyCookieName,
     );
     const hasAuthorization = request.headers.authorization !== undefined;
-    const devCookieToken = devAuth ? request.cookies[devAuth.cookieName] : undefined;
+    const staticCookieToken = staticAuth ? request.cookies[staticAuth.cookieName] : undefined;
     return (
       selectedCredential ??
-      (!hasAuthorization && devCookieToken !== undefined
-        ? { token: devCookieToken, source: "dev-cookie" as const }
+      (!hasAuthorization && staticCookieToken !== undefined
+        ? { token: staticCookieToken, source: "dev-cookie" as const }
         : undefined)
     );
   };
@@ -1016,7 +1019,7 @@ export const make = Effect.gen(function* () {
   const createBrowserSession: EnvironmentAuth["Service"]["createBrowserSession"] = Effect.fn(
     "EnvironmentAuth.createBrowserSession",
   )(function* (credential, requestMetadata, previousSessionToken) {
-    if (devAuth?.matches(credential)) {
+    if (staticAuth?.matches(credential)) {
       return yield* sessions.verify(credential).pipe(
         mapSessionVerificationErrors,
         Effect.zipWith(
@@ -1030,7 +1033,7 @@ export const make = Effect.gen(function* () {
                 expiresAt: DateTime.toUtc(DateTime.add(now, { days: 30 })),
               } satisfies AuthBrowserSessionResult,
               sessionToken: credential,
-              cookieName: devAuth.cookieName,
+              cookieName: staticAuth.cookieName,
               expireNormalCookie: true,
             }) satisfies BootstrapExchangeResult,
         ),
@@ -1080,7 +1083,10 @@ export const make = Effect.gen(function* () {
     PairingGrantStore.BootstrapGrant,
     "scopes" | "subject" | "label"
   > & {
-    readonly method: PairingGrantStore.BootstrapGrant["method"] | "reusable-dev-token";
+    readonly method:
+      | PairingGrantStore.BootstrapGrant["method"]
+      | "reusable-dev-token"
+      | "personal-static-token";
   };
   const resolveBootstrapGrant = (
     credential: string,
@@ -1099,7 +1105,7 @@ export const make = Effect.gen(function* () {
     | ServerAuthScopeNotGrantedError
     | ServerAuthConnectApprovalPendingError
   > => {
-    if (!devAuth?.matches(credential)) {
+    if (!staticAuth?.matches(credential)) {
       return bootstrapCredentials.consume(credential, input).pipe(
         Effect.catchTags({
           BootstrapCredentialConnectApprovalPendingError: (pending) =>
@@ -1128,9 +1134,9 @@ export const make = Effect.gen(function* () {
       Effect.map(
         (session) =>
           ({
-            method: "reusable-dev-token",
+            method: staticAuth.subject,
             scopes: session.scopes,
-            subject: "reusable-dev-token-child",
+            subject: `${staticAuth.subject}-child`,
           }) satisfies ResolvedBootstrapGrant,
       ),
     );
@@ -1496,16 +1502,16 @@ export const make = Effect.gen(function* () {
         subject: INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
         purpose: "startup",
       }).pipe(Effect.map(toPairingCredential));
-      if (!devAuth) {
+      if (!staticAuth) {
         return fallback.pipe(Effect.withSpan("EnvironmentAuth.issueStartupPairingCredential"));
       }
-      return sessions.verify(devAuth.credential).pipe(
+      return sessions.verify(staticAuth.credential).pipe(
         Effect.map(
           (session) =>
             ({
               id: session.sessionId,
-              credential: devAuth.credential,
-              label: "Reusable dev token",
+              credential: staticAuth.credential,
+              label: staticAuth.label,
               expiresAt: DateTime.toUtc(session.expiresAt ?? REUSABLE_DEV_SESSION_EXPIRES_AT),
             }) satisfies AuthPairingCredentialResult,
         ),

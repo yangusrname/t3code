@@ -16,7 +16,7 @@ import { useTheme } from "../ui/theme.ts";
 import { openNewChatWithDraft } from "./rootNavigation.ts";
 import { useOptionalSplitView } from "./splitView.ts";
 
-export type SplitEmptyDetailKind = "chats" | "forge" | "issues" | "settings";
+export type SplitEmptyDetailKind = "chats" | "agents" | "code" | "hub" | "settings";
 
 /**
  * Empty detail column shown beside a split sidebar when no item is selected, matching
@@ -27,7 +27,7 @@ export function SplitEmptyDetail(props: { readonly kind: SplitEmptyDetailKind })
   const split = useOptionalSplitView();
   if (split === null || split.isCollapsed) return null;
   if (props.kind === "chats") return <ChatsEmptyDetail />;
-  if (props.kind === "forge") return <ForgeEmptyDetail />;
+  if (props.kind === "code") return <CodeEmptyDetail />;
   return <SimpleEmptyDetail kind={props.kind} />;
 }
 
@@ -58,9 +58,19 @@ function ChatsEmptyDetail() {
   );
 }
 
-function ForgeEmptyDetail() {
+function CodeEmptyDetail() {
   const m = useMessages();
   const list = useAtomValue(forgeListAtom);
+  if (list === "projects") {
+    return (
+      <EmptyDetailFrame
+        headerTitle={m(msg("Projects"))}
+        icon="sidebar.left"
+        title={m(msg("Select a project"))}
+        detail={m(msg("Choose a project from the sidebar to start a coding chat."))}
+      />
+    );
+  }
   if (list === "workflows") {
     return (
       <EmptyDetailFrame
@@ -72,7 +82,14 @@ function ForgeEmptyDetail() {
     );
   }
   if (list === "issues") {
-    return <SimpleEmptyDetail kind="issues" />;
+    return (
+      <EmptyDetailFrame
+        headerTitle={m(msg({ context: "screen title, list of issues" })`Issues`)}
+        icon="sidebar.left"
+        title={m(msg("Select an issue"))}
+        detail={m(msg("Choose an issue from the sidebar to read it."))}
+      />
+    );
   }
   return (
     <EmptyDetailFrame
@@ -84,24 +101,38 @@ function ForgeEmptyDetail() {
   );
 }
 
-function SimpleEmptyDetail(props: { readonly kind: "issues" | "settings" }) {
+function SimpleEmptyDetail(props: { readonly kind: "agents" | "hub" | "settings" }) {
   const m = useMessages();
-  if (props.kind === "settings") {
+  if (props.kind === "agents") {
     return (
       <EmptyDetailFrame
-        headerTitle={m(msg("Settings"))}
+        headerTitle={m(
+          msg({ context: "navigation tab, control tower for agents and automations" })`Agents`,
+        )}
         icon="sidebar.left"
-        title={m(msg("Select a setting"))}
-        detail={m(msg("Choose a page from the sidebar."))}
+        title={m(msg("Select a thread or task"))}
+        detail={m(msg("Choose an agent thread or task from the sidebar to inspect it."))}
+      />
+    );
+  }
+  if (props.kind === "hub") {
+    return (
+      <EmptyDetailFrame
+        headerTitle={m(
+          msg({ context: "navigation tab, personal agent hub, usage, and settings" })`Hub`,
+        )}
+        icon="sidebar.left"
+        title={m(msg("Personal Agent Hub"))}
+        detail={m(msg("Choose Usage, Settings, or a personal agent tool from the sidebar."))}
       />
     );
   }
   return (
     <EmptyDetailFrame
-      headerTitle={m(msg({ context: "screen title, list of issues" })`Issues`)}
+      headerTitle={m(msg("Settings"))}
       icon="sidebar.left"
-      title={m(msg("Select an issue"))}
-      detail={m(msg("Choose an issue from the sidebar to read it."))}
+      title={m(msg("Select a setting"))}
+      detail={m(msg("Choose a page from the sidebar."))}
     />
   );
 }
