@@ -85,5 +85,6 @@ export * from "./clientRpcPermissions.ts";
 export * from "./readAloud.ts";
 export * from "./personalAgent.ts";
 export * from "./personalAgentHub.ts";
+export * from "./hermesGateway.ts";
 export * from "./directPush.ts";
 export * from "./phoneDevice.ts";
