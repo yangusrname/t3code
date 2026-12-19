@@ -34,6 +34,21 @@ import { expandPersonalPath } from "./personalPathPolicy.ts";
 const HERMES_ACP_INSTANCE_ID = ProviderInstanceId.make("acp-hermes");
 const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
 const DEFAULT_PERSONAL_AGENT_NAME = "Hermes";
+const PROFILE_SLUG_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,52}$/;
+
+function normalizeProfileId(raw: string | undefined): string {
+  const trimmed = raw?.trim() ?? "";
+  if (trimmed.length === 0 || trimmed === "default" || trimmed === "main") {
+    return "main";
+  }
+  return trimmed;
+}
+
+function hermesInstanceIdForProfile(profileId: string): ProviderInstanceId {
+  return profileId === "main"
+    ? HERMES_ACP_INSTANCE_ID
+    : ProviderInstanceId.make(`acp-hermes-${profileId}`);
+}
 
 export class PersonalAgentService extends Context.Service<
   PersonalAgentService,
@@ -42,6 +57,13 @@ export class PersonalAgentService extends Context.Service<
     readonly ensure: (
       input: PersonalAgentEnsureInput,
     ) => Effect.Effect<PersonalAgentEnsureResult, PersonalAgentError>;
+    readonly createPersonalThread: (input: {
+      readonly profileId?: string;
+      readonly displayName?: string;
+      readonly workspacePath?: string;
+      readonly providerInstanceId?: ProviderInstanceId;
+      readonly autoConfigureHermes?: boolean;
+    }) => Effect.Effect<PersonalAgentEnsureResult, PersonalAgentError>;
     readonly rollover: (
       input: PersonalAgentRolloverInput,
     ) => Effect.Effect<PersonalAgentRolloverResult, PersonalAgentError>;
@@ -107,10 +129,32 @@ const make = Effect.gen(function* () {
     return Option.none<string>();
   });
 
+  const resolveProfileId = Effect.fn("PersonalAgentService.resolveProfileId")(function* (
+    raw: string | undefined,
+  ) {
+    const profileId = normalizeProfileId(raw);
+    if (profileId !== "main" && !PROFILE_SLUG_PATTERN.test(profileId)) {
+      return yield* new PersonalAgentError({
+        operation: "resolve_provider",
+        detail: `Invalid Hermes profile id '${profileId}'.`,
+      });
+    }
+    return profileId;
+  });
+
+  const resolveHermesProfileHome = (profileId: string): string => {
+    const rawHermesHome = env.HERMES_HOME?.trim();
+    const hermesRoot = rawHermesHome
+      ? path.resolve(expandPersonalPath(rawHermesHome, homeDir))
+      : path.join(homeDir, ".hermes");
+    return profileId === "main" ? hermesRoot : path.join(hermesRoot, "profiles", profileId);
+  };
+
   const resolveProvider = Effect.fn("PersonalAgentService.resolveProvider")(function* (
     settings: ServerSettings,
     requestedInstanceId: ProviderInstanceId | undefined,
     autoConfigureHermes: boolean,
+    profileId = "main",
   ) {
     const isEnabled = (instanceId: ProviderInstanceId): boolean => {
       const configured = settings.providerInstances[instanceId];
@@ -132,6 +176,70 @@ const make = Effect.gen(function* () {
       return yield* new PersonalAgentError({
         operation: "resolve_provider",
         detail: `Requested provider instance '${requestedInstanceId}' is disabled or unavailable.`,
+      });
+    }
+
+    if (profileId !== "main") {
+      const profileInstanceId = hermesInstanceIdForProfile(profileId);
+      if (isEnabled(profileInstanceId)) {
+        return {
+          providerInstanceId: profileInstanceId,
+          configuredHermesProvider: false,
+          settings,
+        };
+      }
+      if (autoConfigureHermes) {
+        const hermesBin = yield* findHermesExecutable();
+        if (Option.isSome(hermesBin)) {
+          const profileHome = resolveHermesProfileHome(profileId);
+          const nextSettings = yield* settingsService
+            .updateSettings({
+              providerInstances: {
+                ...settings.providerInstances,
+                [profileInstanceId]: {
+                  driver: ACP_REGISTRY_DRIVER,
+                  displayName: `${DEFAULT_PERSONAL_AGENT_NAME} (${profileId})`,
+                  enabled: true,
+                  environment: [
+                    {
+                      name: "HERMES_HOME",
+                      value: profileHome,
+                      sensitive: false,
+                    },
+                  ],
+                  config: {
+                    source: "local",
+                    enabled: true,
+                    agentId: "",
+                    commandPath: hermesBin.value,
+                    commandArgs: ["acp"],
+                    authMethodId: "",
+                    distribution: "auto",
+                    customModels: [],
+                  },
+                },
+              },
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new PersonalAgentError({
+                    operation: "resolve_provider",
+                    detail: `Failed to register Hermes ACP provider instance for profile '${profileId}'.`,
+                    cause,
+                  }),
+              ),
+            );
+          return {
+            providerInstanceId: profileInstanceId,
+            configuredHermesProvider: true,
+            settings: nextSettings,
+          };
+        }
+      }
+      return yield* new PersonalAgentError({
+        operation: "resolve_provider",
+        detail: `Hermes executable was not found to configure profile '${profileId}'.`,
       });
     }
 
@@ -357,15 +465,20 @@ const make = Effect.gen(function* () {
     "PersonalAgentService.ensure",
   )(function* (input) {
     const initialSettings = yield* readSettings;
+    const profileId = yield* resolveProfileId(input.profileId);
+    const isSecondaryProfile = profileId !== "main";
+    const createFresh = input.createNew === true || isSecondaryProfile;
     const displayName =
       input.displayName?.trim() ||
-      initialSettings.personalAgent.displayName.trim() ||
-      DEFAULT_PERSONAL_AGENT_NAME;
+      (isSecondaryProfile
+        ? `${DEFAULT_PERSONAL_AGENT_NAME} (${profileId})`
+        : initialSettings.personalAgent.displayName.trim() || DEFAULT_PERSONAL_AGENT_NAME);
     const subtitle = input.subtitle ?? initialSettings.personalAgent.subtitle;
     const resolvedProvider = yield* resolveProvider(
       initialSettings,
       input.providerInstanceId,
       input.autoConfigureHermes ?? true,
+      profileId,
     );
     const projectId = yield* resolveProject(
       resolvedProvider.settings,
@@ -374,7 +487,7 @@ const make = Effect.gen(function* () {
     );
 
     const existingThreadId = resolvedProvider.settings.personalAgent.threadId;
-    if (existingThreadId !== null) {
+    if (!createFresh && existingThreadId !== null) {
       const existingSnapshot = yield* threads
         .getThreadSnapshot(existingThreadId)
         .pipe(Effect.option);
@@ -450,27 +563,31 @@ const make = Effect.gen(function* () {
       displayName,
     });
 
-    yield* settingsService
-      .updateSettings({
-        personalAgent: {
-          enabled: true,
-          displayName,
-          subtitle,
-          providerInstanceId: resolvedProvider.providerInstanceId,
-          projectId,
-          threadId,
-        },
-      })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new PersonalAgentError({
-              operation: "save_settings",
-              detail: "Failed to save personal agent configuration.",
-              cause,
-            }),
-        ),
-      );
+    const shouldPersistPrimaryBinding =
+      !isSecondaryProfile && (input.createNew !== true || existingThreadId === null);
+    if (shouldPersistPrimaryBinding) {
+      yield* settingsService
+        .updateSettings({
+          personalAgent: {
+            enabled: true,
+            displayName,
+            subtitle,
+            providerInstanceId: resolvedProvider.providerInstanceId,
+            projectId,
+            threadId,
+          },
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new PersonalAgentError({
+                operation: "save_settings",
+                detail: "Failed to save personal agent configuration.",
+                cause,
+              }),
+          ),
+        );
+    }
 
     return {
       threadId,
@@ -481,6 +598,22 @@ const make = Effect.gen(function* () {
       configuredHermesProvider: resolvedProvider.configuredHermesProvider,
     };
   });
+
+  const createProfiledPersonalThread: PersonalAgentService["Service"]["createPersonalThread"] =
+    Effect.fn("PersonalAgentService.createProfiledPersonalThread")(function* (input) {
+      return yield* ensure({
+        ...(input.profileId !== undefined ? { profileId: input.profileId } : {}),
+        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+        ...(input.workspacePath !== undefined ? { workspacePath: input.workspacePath } : {}),
+        ...(input.providerInstanceId !== undefined
+          ? { providerInstanceId: input.providerInstanceId }
+          : {}),
+        ...(input.autoConfigureHermes !== undefined
+          ? { autoConfigureHermes: input.autoConfigureHermes }
+          : {}),
+        createNew: true,
+      });
+    });
 
   const rollover: PersonalAgentService["Service"]["rollover"] = Effect.fn(
     "PersonalAgentService.rollover",
@@ -691,7 +824,13 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  return PersonalAgentService.of({ bootstrapLocalHermes, ensure, rollover, selectThread });
+  return PersonalAgentService.of({
+    bootstrapLocalHermes,
+    ensure,
+    createPersonalThread: createProfiledPersonalThread,
+    rollover,
+    selectThread,
+  });
 });
 
 export const layer = Layer.effect(PersonalAgentService, make);

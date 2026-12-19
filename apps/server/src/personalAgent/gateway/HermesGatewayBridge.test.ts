@@ -65,7 +65,9 @@ const startMockGateway = (options?: {
   readonly overrideApiOrigin?: string;
   readonly rejectStaleTicketInstance?: boolean;
   readonly rejectHttpStatusOnce?: number;
-  readonly servedProfiles?: ReadonlyArray<string>;
+  readonly servedProfiles?: ReadonlyArray<
+    string | { readonly profile_id: string; readonly home?: string }
+  >;
   readonly usePointerSocket?: boolean;
   readonly largeResponseBytes?: number;
   readonly oversidedControlBytes?: number;
@@ -708,6 +710,26 @@ describe("HermesGatewayBridge", () => {
       Duration.seconds(15),
     ]);
   });
+
+  it.effect("normalizes object-shaped identify.served_profiles entries", () =>
+    Effect.gen(function* () {
+      const mock = yield* startMockGateway({
+        servedProfiles: [{ profile_id: "main-obj", home: "/home/user/.hermes" }],
+      });
+
+      const response = yield* Effect.gen(function* () {
+        const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+        return yield* bridge.httpJson<{ readonly ok: boolean }>({
+          method: "GET",
+          path: "/api/status",
+        });
+      }).pipe(Effect.provide(makeBridgeLayer(mock.hermesHome)));
+
+      expect(response.ok).toBe(true);
+      const ticketRequests = mock.controlRequests.filter((r) => r.verb === "session-ticket");
+      expect(ticketRequests[0]?.profile_id).toBe("main-obj");
+    }),
+  );
 
   it.effect("rejects non-loopback api_origin values before connecting or minting tickets", () =>
     Effect.gen(function* () {

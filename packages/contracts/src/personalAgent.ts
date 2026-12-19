@@ -105,6 +105,8 @@ export type PersonalAgentSettingsPatch = typeof PersonalAgentSettingsPatch.Type;
 
 export const PersonalAgentEnsureInput = Schema.Struct({
   providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
+  createNew: Schema.optionalKey(Schema.Boolean),
   displayName: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(64))),
   subtitle: Schema.optionalKey(TrimmedString.check(Schema.isMaxLength(120))),
   workspacePath: Schema.optionalKey(TrimmedString),

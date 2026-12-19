@@ -313,6 +313,7 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as HermesProfilesAndRoomsService from "./personalAgent/HermesProfilesAndRoomsService.ts";
 import * as HostTasksInspector from "./personalAgent/HostTasksInspector.ts";
 import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
 import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
@@ -3484,6 +3485,8 @@ const layerWsRpc = (
         const personalAgentHub = yield* PersonalAgentHubService.PersonalAgentHubService;
         const personalSkills = yield* PersonalSkillsService.PersonalSkillsService;
         const personalAutomations = yield* PersonalAutomationsService.PersonalAutomationsService;
+        const hermesProfilesAndRooms =
+          yield* HermesProfilesAndRoomsService.HermesProfilesAndRoomsService;
         const hostTasksInspector = yield* HostTasksInspector.HostTasksInspector;
         const directPush = yield* DirectPushService.DirectPushService;
         const phoneDeviceBridge = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
@@ -4423,6 +4426,20 @@ const layerWsRpc = (
           [WS_METHODS.personalAgentInstallSkillHub]: (input) =>
             personalSkills.installSkillHub(input),
           [WS_METHODS.personalAgentUninstallSkill]: (input) => personalSkills.uninstallSkill(input),
+          [WS_METHODS.hermesListProfiles]: (input) => hermesProfilesAndRooms.listProfiles(input),
+          [WS_METHODS.hermesCreateProfile]: (input) => hermesProfilesAndRooms.createProfile(input),
+          [WS_METHODS.hermesGetDelegationRouting]: (input) =>
+            hermesProfilesAndRooms.getDelegationRouting(input.profileId),
+          [WS_METHODS.hermesUpdateDelegationRouting]: (input) =>
+            hermesProfilesAndRooms.updateDelegationRouting(input),
+          [WS_METHODS.hermesListRooms]: (input) => hermesProfilesAndRooms.listRooms(input),
+          [WS_METHODS.hermesCreateRoom]: (input) => hermesProfilesAndRooms.createRoom(input),
+          [WS_METHODS.hermesGetRoomLog]: (input) => hermesProfilesAndRooms.getRoomLog(input),
+          [WS_METHODS.hermesSendRoomMessage]: (input) =>
+            hermesProfilesAndRooms.sendRoomMessage(input),
+          [WS_METHODS.hermesStopRoom]: (input) => hermesProfilesAndRooms.stopRoom(input),
+          [WS_METHODS.hermesApproveRoom]: (input) =>
+            hermesProfilesAndRooms.approveRoomRequest(input),
           [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
           [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
           [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),

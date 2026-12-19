@@ -444,12 +444,19 @@ const make = Effect.fn("HermesGatewayBridge.make")(function* (
       });
     }
     yield* parseLoopbackOrigin(identity.api_origin);
+    const firstServedProfile = Array.isArray(identity.served_profiles)
+      ? identity.served_profiles[0]
+      : undefined;
+    const rawPrimaryProfile =
+      typeof firstServedProfile === "string"
+        ? firstServedProfile
+        : firstServedProfile !== null &&
+            typeof firstServedProfile === "object" &&
+            typeof firstServedProfile.profile_id === "string"
+          ? firstServedProfile.profile_id
+          : "";
     const primaryProfileId =
-      Array.isArray(identity.served_profiles) &&
-      typeof identity.served_profiles[0] === "string" &&
-      identity.served_profiles[0].trim().length > 0
-        ? identity.served_profiles[0].trim()
-        : "default";
+      rawPrimaryProfile.trim().length > 0 ? rawPrimaryProfile.trim() : "default";
     const resolved: CachedIdentity = { socketPath, identity, primaryProfileId };
     cachedIdentity = resolved;
     return resolved;

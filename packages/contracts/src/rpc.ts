@@ -18,6 +18,28 @@ import {
   DirectPushStatus,
 } from "./directPush.ts";
 import {
+  HermesApproveRoomInput,
+  HermesApproveRoomResult,
+  HermesCreateProfileInput,
+  HermesCreateProfileResult,
+  HermesCreateRoomInput,
+  HermesCreateRoomResult,
+  HermesDelegationRouting,
+  HermesGatewayError,
+  HermesGetDelegationRoutingInput,
+  HermesGetRoomLogInput,
+  HermesListProfilesInput,
+  HermesListProfilesResult,
+  HermesListRoomsInput,
+  HermesListRoomsResult,
+  HermesRoomLogResult,
+  HermesSendRoomMessageInput,
+  HermesSendRoomMessageResult,
+  HermesStopRoomInput,
+  HermesStopRoomResult,
+  HermesUpdateDelegationRoutingInput,
+} from "./hermesGateway.ts";
+import {
   PersonalAgentEnsureInput,
   PersonalAgentEnsureResult,
   PersonalAgentError,
@@ -788,6 +810,16 @@ export const WS_METHODS = {
   personalAgentScanSkillHub: "personalAgent.scanSkillHub",
   personalAgentInstallSkillHub: "personalAgent.installSkillHub",
   personalAgentUninstallSkill: "personalAgent.uninstallSkill",
+  hermesListProfiles: "hermes.listProfiles",
+  hermesCreateProfile: "hermes.createProfile",
+  hermesGetDelegationRouting: "hermes.getDelegationRouting",
+  hermesUpdateDelegationRouting: "hermes.updateDelegationRouting",
+  hermesListRooms: "hermes.listRooms",
+  hermesCreateRoom: "hermes.createRoom",
+  hermesGetRoomLog: "hermes.getRoomLog",
+  hermesSendRoomMessage: "hermes.sendRoomMessage",
+  hermesStopRoom: "hermes.stopRoom",
+  hermesApproveRoom: "hermes.approveRoom",
   directPushRegisterDevice: "directPush.registerDevice",
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
@@ -1629,6 +1661,66 @@ const WsPersonalAgentUninstallSkillRpc = Rpc.make(WS_METHODS.personalAgentUninst
   payload: PersonalSkillHubUninstallInput,
   success: PersonalSkillHubActionResult,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesListProfilesRpc = Rpc.make(WS_METHODS.hermesListProfiles, {
+  payload: HermesListProfilesInput,
+  success: HermesListProfilesResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesCreateProfileRpc = Rpc.make(WS_METHODS.hermesCreateProfile, {
+  payload: HermesCreateProfileInput,
+  success: HermesCreateProfileResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesGetDelegationRoutingRpc = Rpc.make(WS_METHODS.hermesGetDelegationRouting, {
+  payload: HermesGetDelegationRoutingInput,
+  success: HermesDelegationRouting,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesUpdateDelegationRoutingRpc = Rpc.make(WS_METHODS.hermesUpdateDelegationRouting, {
+  payload: HermesUpdateDelegationRoutingInput,
+  success: HermesDelegationRouting,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesListRoomsRpc = Rpc.make(WS_METHODS.hermesListRooms, {
+  payload: HermesListRoomsInput,
+  success: HermesListRoomsResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesCreateRoomRpc = Rpc.make(WS_METHODS.hermesCreateRoom, {
+  payload: HermesCreateRoomInput,
+  success: HermesCreateRoomResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesGetRoomLogRpc = Rpc.make(WS_METHODS.hermesGetRoomLog, {
+  payload: HermesGetRoomLogInput,
+  success: HermesRoomLogResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesSendRoomMessageRpc = Rpc.make(WS_METHODS.hermesSendRoomMessage, {
+  payload: HermesSendRoomMessageInput,
+  success: HermesSendRoomMessageResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesStopRoomRpc = Rpc.make(WS_METHODS.hermesStopRoom, {
+  payload: HermesStopRoomInput,
+  success: HermesStopRoomResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsHermesApproveRoomRpc = Rpc.make(WS_METHODS.hermesApproveRoom, {
+  payload: HermesApproveRoomInput,
+  success: HermesApproveRoomResult,
+  error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
 });
 
 const WsDirectPushRegisterDeviceRpc = Rpc.make(WS_METHODS.directPushRegisterDevice, {
@@ -3231,6 +3323,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsPersonalAgentScanSkillHubRpc,
   WsPersonalAgentInstallSkillHubRpc,
   WsPersonalAgentUninstallSkillRpc,
+  WsHermesListProfilesRpc,
+  WsHermesCreateProfileRpc,
+  WsHermesGetDelegationRoutingRpc,
+  WsHermesUpdateDelegationRoutingRpc,
+  WsHermesListRoomsRpc,
+  WsHermesCreateRoomRpc,
+  WsHermesGetRoomLogRpc,
+  WsHermesSendRoomMessageRpc,
+  WsHermesStopRoomRpc,
+  WsHermesApproveRoomRpc,
   WsDirectPushRegisterDeviceRpc,
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,

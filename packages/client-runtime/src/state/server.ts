@@ -1690,6 +1690,69 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.personalAgentUninstallSkill,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    hermesProfiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-profiles",
+      tag: WS_METHODS.hermesListProfiles,
+      staleTimeMs: 5_000,
+    }),
+    listHermesProfiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-hermes-profiles",
+      tag: WS_METHODS.hermesListProfiles,
+    }),
+    createHermesProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:create-hermes-profile",
+      tag: WS_METHODS.hermesCreateProfile,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    hermesDelegationRouting: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-delegation-routing",
+      tag: WS_METHODS.hermesGetDelegationRouting,
+      staleTimeMs: 5_000,
+    }),
+    getHermesDelegationRouting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-hermes-delegation-routing",
+      tag: WS_METHODS.hermesGetDelegationRouting,
+    }),
+    updateHermesDelegationRouting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-hermes-delegation-routing",
+      tag: WS_METHODS.hermesUpdateDelegationRouting,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    hermesRooms: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-rooms",
+      tag: WS_METHODS.hermesListRooms,
+      staleTimeMs: 3_000,
+    }),
+    listHermesRooms: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:list-hermes-rooms",
+      tag: WS_METHODS.hermesListRooms,
+    }),
+    createHermesRoom: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:create-hermes-room",
+      tag: WS_METHODS.hermesCreateRoom,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    hermesRoomLog: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:hermes-room-log",
+      tag: WS_METHODS.hermesGetRoomLog,
+      staleTimeMs: 0,
+    }),
+    getHermesRoomLog: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-hermes-room-log",
+      tag: WS_METHODS.hermesGetRoomLog,
+    }),
+    sendHermesRoomMessage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:send-hermes-room-message",
+      tag: WS_METHODS.hermesSendRoomMessage,
+    }),
+    stopHermesRoom: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:stop-hermes-room",
+      tag: WS_METHODS.hermesStopRoom,
+    }),
+    approveHermesRoom: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:approve-hermes-room",
+      tag: WS_METHODS.hermesApproveRoom,
+    }),
     registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:direct-push-register",
       tag: WS_METHODS.directPushRegisterDevice,

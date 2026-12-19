@@ -150,6 +150,8 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as DirectPushService from "./push/DirectPushService.ts";
+import * as HermesGatewayBridge from "./personalAgent/gateway/HermesGatewayBridge.ts";
+import * as HermesProfilesAndRoomsService from "./personalAgent/HermesProfilesAndRoomsService.ts";
 import * as HostTasksInspector from "./personalAgent/HostTasksInspector.ts";
 import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
 import * as PersonalAgentService from "./personalAgent/PersonalAgentService.ts";
@@ -980,11 +982,14 @@ const layerRuntimeDependenciesBase = layerRuntimeCoreDependencies.pipe(
   Layer.provide(NetService.layer),
 );
 
+const layerHermesGatewayBridge = HermesGatewayBridge.layer;
 const layerRuntimeDependencies = Layer.mergeAll(
   PersonalAgentHubService.layer,
   PersonalSkillsService.layer,
   PersonalAutomationsService.layer,
   HostTasksInspector.layer,
+  layerHermesGatewayBridge,
+  HermesProfilesAndRoomsService.layer.pipe(Layer.provide(layerHermesGatewayBridge)),
 ).pipe(Layer.provideMerge(layerRuntimeDependenciesBase));
 
 const layerCommandReadiness = HttpRouter.middleware(
