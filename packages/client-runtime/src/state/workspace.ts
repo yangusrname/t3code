@@ -308,7 +308,7 @@ function deriveEmptyState(
   if (!catalogState.hasConnections) {
     return {
       title: resolve(msg("No environments connected")),
-      detail: resolve(msg("Add an environment to load projects and start coding sessions.")),
+      detail: resolve(msg("Add an environment to load projects and start sessions.")),
       loading: false,
     };
   }
@@ -356,9 +356,7 @@ function deriveEmptyState(
 
   return {
     title: resolve(msg("No threads yet")),
-    detail: resolve(
-      msg("Create a task to start a new coding runtime in one of your connected projects."),
-    ),
+    detail: resolve(msg("Start a personal chat or open a project to begin.")),
     loading: false,
   };
 }

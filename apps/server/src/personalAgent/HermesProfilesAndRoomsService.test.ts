@@ -305,16 +305,8 @@ describe("HermesProfilesAndRoomsService", () => {
         });
         expect(httpCalls[1]).toEqual({
           method: "PUT",
-          path: "/api/delegation/backend?profile=default",
-          purpose: "native-http",
-          profileId: "default",
-          body: { backend: "profile_routes", profile: "default" },
-        });
-        expect(httpCalls[2]).toEqual({
-          method: "PUT",
           path: "/api/delegation/backends/model_map?profile=default",
           purpose: "native-http",
-          profileId: "default",
           body: {
             options: [
               {
@@ -328,22 +320,26 @@ describe("HermesProfilesAndRoomsService", () => {
             profile: "default",
           },
         });
-        expect(httpCalls[3]).toEqual({
+        expect(httpCalls[2]).toEqual({
           method: "PUT",
           path: "/api/delegation/backends/profile_routes?profile=default",
           purpose: "native-http",
-          profileId: "default",
           body: {
             profiles: [{ name: "researcher", description: "Deep web research" }],
             default: "researcher",
             profile: "default",
           },
         });
+        expect(httpCalls[3]).toEqual({
+          method: "PUT",
+          path: "/api/delegation/backend?profile=default",
+          purpose: "native-http",
+          body: { backend: "profile_routes", profile: "default" },
+        });
         expect(httpCalls[4]).toEqual({
           method: "GET",
           path: "/api/delegation/routing?profile=default",
           purpose: "native-http",
-          profileId: "default",
         });
       }),
   );
@@ -378,7 +374,8 @@ describe("HermesProfilesAndRoomsService", () => {
         );
 
         expect(listed.source).toBe("filesystem");
-        expect(listed.profiles.map((p) => p.name)).toEqual(["main", "researcher"]);
+        expect(listed.profiles.map((p) => p.name)).toEqual(["default", "researcher"]);
+        expect(listed.profiles[0]?.isDefault).toBe(true);
         expect(listed.profiles[1]?.displayName).toBe("Researcher");
         expect(listed.profiles[1]?.description).toBe("Finds papers");
         expect(yield* Ref.get(fakeBridge.wsCalls)).toHaveLength(0);
@@ -386,11 +383,34 @@ describe("HermesProfilesAndRoomsService", () => {
   );
 
   it.effect(
-    "calls groups.create followed by groups.context when creating a Lead-routed room, and forwards alerts to DirectPushService",
+    "calls groups.create followed by groups.context when creating a Lead-routed room, maps live log cursors, and forwards groups.changed transitions to DirectPushService",
     () =>
       Effect.gen(function* () {
         const homeDir = yield* makeTempDir;
         const fakeDirectPush = yield* makeFakeDirectPush();
+        const secondAlertReceived = yield* Deferred.make<DirectPushService.DirectPushAlertInput>();
+        let roomStateCallCount = 0;
+
+        const trackingPushService: DirectPushService.DirectPushService["Service"] = {
+          registerDevice: () => Effect.die("unused"),
+          unregisterDevice: () => Effect.die("unused"),
+          getStatus: () => Effect.die("unused"),
+          setServiceAccount: () => Effect.die("unused"),
+          sendTest: () => Effect.die("unused"),
+          sendAlert: (input) =>
+            Ref.updateAndGet(fakeDirectPush.alerts, (prev) => [...prev, input]).pipe(
+              Effect.tap((all) =>
+                all.length === 2
+                  ? Deferred.succeed(secondAlertReceived, input).pipe(Effect.ignore)
+                  : Effect.void,
+              ),
+              Effect.as({ sent: 1, pruned: 0 }),
+            ),
+          wakeDevice: () => Effect.succeed(false),
+          recordDesktopActivity: () => Effect.void,
+          start: () => Effect.void,
+        };
+
         const fakeBridge = yield* makeFakeBridge({
           wsHandler: (method, params) => {
             if (method === "groups.create") {
@@ -413,7 +433,42 @@ describe("HermesProfilesAndRoomsService", () => {
               return Effect.succeed({ rooms: [], next_offset: null, unread_profiles: [] });
             }
             if (method === "groups.log") {
-              return Effect.succeed({ room_id: params?.room_id, events: [] });
+              return Effect.succeed({
+                events: [{ seq: 1 }, { seq: 2 }],
+                cursor: 2,
+                latest_seq: 5,
+                has_more: true,
+              });
+            }
+            if (method === "groups.state") {
+              roomStateCallCount += 1;
+              if (roomStateCallCount === 1) {
+                return Effect.succeed({
+                  room: { room_id: params?.room_id, name: "War Room" },
+                  driver_status: {
+                    running: true,
+                    working: true,
+                    pending_actions: [
+                      {
+                        kind: "approval",
+                        member_id: "researcher",
+                        task_id: "task-1",
+                        execution_generation: 1,
+                        request_id: "req-1",
+                        summary: "Researcher needs approval to run shell command",
+                      },
+                    ],
+                  },
+                });
+              }
+              return Effect.succeed({
+                room: { room_id: params?.room_id, name: "War Room" },
+                driver_status: {
+                  running: true,
+                  working: false,
+                  pending_actions: [],
+                },
+              });
             }
             if (method === "groups.send") {
               return Effect.succeed({
@@ -435,7 +490,7 @@ describe("HermesProfilesAndRoomsService", () => {
 
         const result = yield* Effect.gen(function* () {
           const service = yield* HermesProfilesAndRoomsService.HermesProfilesAndRoomsService;
-          const alertFiber = yield* Effect.forkScoped(fakeDirectPush.awaitFirstAlert);
+          const alertsFiber = yield* Effect.forkScoped(Deferred.await(secondAlertReceived));
           yield* fakeBridge.awaitSubscribed;
 
           const created = yield* service.createRoom({
@@ -464,24 +519,44 @@ describe("HermesProfilesAndRoomsService", () => {
             requestId: "req-1",
           });
 
+          // First broadcast triggers groups.state -> urgent approval alert.
           yield* PubSub.publish(fakeBridge.eventPubSub, {
             method: "groups.changed",
             params: {
-              room_id: created.room.roomId,
-              name: "War Room",
-              kind: "approval_requested",
-              summary: "Researcher needs approval to run shell command",
+              room_ids: [created.room.roomId],
+              broadcast_id: "b-1",
             },
             receivedAt: "2026-12-19T05:00:00.000Z",
           });
-          const alert = yield* Fiber.join(alertFiber);
+          // Duplicate broadcast_id must be ignored without calling groups.state again.
+          yield* PubSub.publish(fakeBridge.eventPubSub, {
+            method: "groups.changed",
+            params: {
+              room_ids: [created.room.roomId],
+              broadcast_id: "b-1",
+            },
+            receivedAt: "2026-12-19T05:00:01.000Z",
+          });
+          // Second broadcast transitions working: true -> false with no pending approvals -> routine completion alert.
+          yield* PubSub.publish(fakeBridge.eventPubSub, {
+            method: "groups.changed",
+            params: {
+              room_ids: [created.room.roomId],
+              broadcast_id: "b-2",
+            },
+            receivedAt: "2026-12-19T05:00:02.000Z",
+          });
+          yield* Fiber.join(alertsFiber);
 
-          return { created, sent, log, stopped, approved, alert };
+          const alerts = yield* Ref.get(fakeDirectPush.alerts);
+          return { created, sent, log, stopped, approved, alerts };
         }).pipe(
           Effect.provide(
             HermesProfilesAndRoomsService.layer.pipe(
               Layer.provide(fakeBridge.layer),
-              Layer.provide(fakeDirectPush.layer),
+              Layer.provide(
+                Layer.succeed(DirectPushService.DirectPushService, trackingPushService),
+              ),
               Layer.provide(makeTestEnv(homeDir)),
             ),
           ),
@@ -489,13 +564,25 @@ describe("HermesProfilesAndRoomsService", () => {
 
         expect(result.created.routingApplied).toBe(true);
         expect(result.created.room.routing).toBe("lead");
-        expect(result.created.room.leadMemberId).toBe("main");
+        expect(result.created.room.leadMemberId).toBe("default");
         expect(result.sent.accepted).toBe(true);
-        expect(result.log.roomId).toBe(result.created.room.roomId);
+        expect(result.log).toEqual({
+          roomId: result.created.room.roomId,
+          events: [{ seq: 1 }, { seq: 2 }],
+          nextSeq: 2,
+          latestSeq: 5,
+          hasMore: true,
+        });
         expect(result.stopped.cancelled).toBe(true);
         expect(result.approved.approved).toBe(true);
-        expect(result.alert.priority).toBe("urgent");
-        expect(result.alert.title).toContain("War Room");
+
+        expect(roomStateCallCount).toBe(2);
+        expect(result.alerts).toHaveLength(2);
+        expect(result.alerts[0]?.priority).toBe("urgent");
+        expect(result.alerts[0]?.title).toContain("War Room");
+        expect(result.alerts[0]?.message).toContain("Researcher needs approval");
+        expect(result.alerts[1]?.priority).toBe("routine");
+        expect(result.alerts[1]?.title).toContain("War Room");
 
         const wsCalls = yield* Ref.get(fakeBridge.wsCalls);
         expect(wsCalls[0]?.method).toBe("groups.create");
@@ -503,7 +590,7 @@ describe("HermesProfilesAndRoomsService", () => {
           room_id: result.created.room.roomId,
           name: "War Room",
           members: [
-            { member_id: "main", profile: "main", handle: "main" },
+            { member_id: "default", profile: "default", handle: "default" },
             { member_id: "researcher", profile: "researcher", handle: "researcher" },
           ],
         });
@@ -513,7 +600,7 @@ describe("HermesProfilesAndRoomsService", () => {
           purpose: "Coordinate research",
           notes: "",
           routing: "lead",
-          lead_member_id: "main",
+          lead_member_id: "default",
         });
         expect(wsCalls[2]?.method).toBe("groups.send");
         expect(wsCalls[2]?.params?.payload).toMatchObject({ text: "Start synthesis" });

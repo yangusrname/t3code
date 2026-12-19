@@ -250,6 +250,8 @@ export const HermesRoomLogResult = Schema.Struct({
   roomId: TrimmedNonEmptyString,
   events: Schema.Array(Schema.Unknown),
   nextSeq: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  latestSeq: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  hasMore: Schema.optionalKey(Schema.Boolean),
 });
 export type HermesRoomLogResult = typeof HermesRoomLogResult.Type;
 

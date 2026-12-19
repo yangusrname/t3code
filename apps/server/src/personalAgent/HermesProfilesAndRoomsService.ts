@@ -231,53 +231,82 @@ function withProfileQuery(path: string, profileId?: string): string {
   return `${path}${separator}profile=${encodeURIComponent(profileId.trim())}`;
 }
 
-function classifyRoomAlert(
-  event: HermesGatewayEvent,
-): DirectPushService.DirectPushAlertInput | null {
-  if (
-    event.method !== "groups.changed" &&
-    event.method !== "groups.approval" &&
-    event.method !== "groups.approval_requested" &&
-    event.method !== "groups.completed"
-  ) {
-    return null;
-  }
-  const params = asRecord(event.params) ?? {};
-  const kind = asString(params.kind ?? params.status ?? "").toLowerCase();
-  const roomName = asOptionalString(params.name ?? params.room_name) ?? "Agent Room";
-  const roomId = asOptionalString(params.room_id ?? params.roomId);
-  const summary = asOptionalString(params.summary ?? params.message ?? params.detail) ?? undefined;
+const MAX_SEEN_BROADCAST_IDS = 256;
 
-  const isApproval =
-    event.method === "groups.approval" ||
-    event.method === "groups.approval_requested" ||
-    kind.includes("approval") ||
-    params.pending_approval === true;
-  if (isApproval) {
-    return {
-      title: `Approval needed: ${roomName}`,
-      message: summary ?? `A member in ${roomName} is waiting for your approval.`,
-      priority: "urgent",
-      ...(roomId ? { collapseKey: `hermes-room-approval:${roomId}` } : {}),
-    };
-  }
+interface RoomAlertState {
+  readonly working: boolean;
+  readonly approvalKeys: ReadonlySet<string>;
+}
 
-  const isCompletion =
-    event.method === "groups.completed" ||
-    kind === "completed" ||
-    kind === "settled" ||
-    kind === "done" ||
-    kind === "turn.settled";
-  if (isCompletion) {
-    return {
-      title: `Room completed: ${roomName}`,
-      message: summary ?? `${roomName} finished its current round.`,
-      priority: "routine",
-      ...(roomId ? { collapseKey: `hermes-room-complete:${roomId}` } : {}),
-    };
-  }
+function normalizeRoomProfileName(name: string): string {
+  const trimmed = name.trim();
+  return trimmed === "main" ? "default" : trimmed;
+}
 
-  return null;
+function annotateGatewayError(step: string, error: HermesGatewayError): HermesGatewayError {
+  return new HermesGatewayError({
+    code: error.code,
+    detail: `Failed to ${step}: ${error.detail}`,
+    ...(error.status !== undefined ? { status: error.status } : {}),
+    ...(error.rpcCode !== undefined ? { rpcCode: error.rpcCode } : {}),
+    ...(error.cause !== undefined ? { cause: error.cause } : {}),
+  });
+}
+
+function rememberBounded(seen: Set<string>, value: string, maxSize: number): boolean {
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (seen.size > maxSize) {
+    const oldest = seen.values().next().value;
+    if (oldest !== undefined) seen.delete(oldest);
+  }
+  return true;
+}
+
+interface PendingApprovalInfo {
+  readonly key: string;
+  readonly summary: string | undefined;
+}
+
+function extractPendingApprovals(
+  driverStatus: Record<string, unknown>,
+): Array<PendingApprovalInfo> {
+  const rawActions = Array.isArray(driverStatus.pending_actions)
+    ? driverStatus.pending_actions
+    : [];
+  const approvals: Array<PendingApprovalInfo> = [];
+  for (const rawAction of rawActions) {
+    const action = asRecord(rawAction);
+    if (!action) continue;
+    const requestId = asOptionalString(action.request_id ?? action.requestId);
+    const kind = asString(action.kind ?? action.type ?? "").toLowerCase();
+    if (!requestId && !kind.includes("approval")) continue;
+    const memberId = asOptionalString(action.member_id ?? action.memberId) ?? "member";
+    const taskId = asOptionalString(action.task_id ?? action.taskId) ?? "task";
+    const executionGeneration = asOptionalNumber(
+      action.execution_generation ?? action.executionGeneration,
+    );
+    const key = requestId
+      ? `${requestId}:${taskId}:${executionGeneration ?? 0}`
+      : `${memberId}:${taskId}:${executionGeneration ?? 0}:${kind}`;
+    const summary =
+      asOptionalString(action.summary ?? action.message ?? action.detail) ??
+      `${memberId} is waiting for your approval.`;
+    approvals.push({ key, summary });
+  }
+  return approvals;
+}
+
+function parseChangedRoomIds(event: HermesGatewayEvent): Array<string> | null {
+  if (event.method !== "groups.changed") return null;
+  const params = asRecord(event.params);
+  if (!params) return [];
+  const roomIdsRaw = params.room_ids ?? params.roomIds;
+  if (!Array.isArray(roomIdsRaw)) return [];
+  return roomIdsRaw
+    .filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
 }
 
 const make = Effect.gen(function* () {
@@ -296,11 +325,83 @@ const make = Effect.gen(function* () {
 
   if (Option.isSome(directPushOpt)) {
     const directPush = directPushOpt.value;
+    const seenBroadcastIds = new Set<string>();
+    const roomAlertStates = new Map<string, RoomAlertState>();
+
+    const inspectRoomForAlerts = Effect.fn("HermesProfilesAndRoomsService.inspectRoomForAlerts")(
+      function* (roomId: string) {
+        const stateRaw = yield* bridge
+          .wsRpc("groups.state", { room_id: roomId })
+          .pipe(Effect.option);
+        if (Option.isNone(stateRaw)) return;
+        const stateRecord = asRecord(stateRaw.value);
+        if (!stateRecord) return;
+        const roomRecord = asRecord(stateRecord.room);
+        const roomName = asOptionalString(roomRecord?.name) ?? roomId;
+        const driverStatus = asRecord(stateRecord.driver_status);
+        if (!driverStatus) return;
+
+        const working = driverStatus.working === true;
+        const approvals = extractPendingApprovals(driverStatus);
+        const nextApprovalKeys = new Set(approvals.map((entry) => entry.key));
+        const previous = roomAlertStates.get(roomId);
+        roomAlertStates.set(roomId, { working, approvalKeys: nextApprovalKeys });
+
+        for (const approval of approvals) {
+          if (previous?.approvalKeys.has(approval.key)) continue;
+          yield* directPush
+            .sendAlert({
+              title: `Approval needed: ${roomName}`,
+              message: approval.summary ?? `A member in ${roomName} is waiting for your approval.`,
+              priority: "urgent",
+              collapseKey: `hermes-room-approval:${roomId}`,
+            })
+            .pipe(Effect.ignore);
+        }
+
+        if (previous?.working === true && !working && nextApprovalKeys.size === 0) {
+          yield* directPush
+            .sendAlert({
+              title: `Room completed: ${roomName}`,
+              message: `${roomName} finished its current round.`,
+              priority: "routine",
+              collapseKey: `hermes-room-complete:${roomId}`,
+            })
+            .pipe(Effect.ignore);
+        }
+      },
+    );
+
     yield* bridge.events.pipe(
       Stream.runForEach((event) => {
-        const alert = classifyRoomAlert(event);
-        if (!alert) return Effect.void;
-        return directPush.sendAlert(alert).pipe(Effect.ignore);
+        const changedRoomIds = parseChangedRoomIds(event);
+        if (changedRoomIds === null) return Effect.void;
+        const params = asRecord(event.params);
+        const broadcastId = params
+          ? asOptionalString(params.broadcast_id ?? params.broadcastId)
+          : undefined;
+        if (
+          broadcastId &&
+          !rememberBounded(seenBroadcastIds, broadcastId, MAX_SEEN_BROADCAST_IDS)
+        ) {
+          return Effect.void;
+        }
+        return Effect.gen(function* () {
+          let targetRoomIds = changedRoomIds;
+          if (targetRoomIds.length === 0) {
+            const listedRaw = yield* bridge.wsRpc("groups.list_all", {}).pipe(Effect.option);
+            if (Option.isSome(listedRaw)) {
+              const listedRecord = asRecord(listedRaw.value);
+              const rawRooms = Array.isArray(listedRecord?.rooms) ? listedRecord.rooms : [];
+              targetRoomIds = rawRooms
+                .map((room) => asOptionalString(asRecord(room)?.room_id ?? asRecord(room)?.roomId))
+                .filter((id): id is string => id !== undefined);
+            }
+          }
+          for (const roomId of targetRoomIds) {
+            yield* inspectRoomForAlerts(roomId);
+          }
+        });
       }),
       Effect.forkScoped,
     );
@@ -320,7 +421,7 @@ const make = Effect.gen(function* () {
     const profiles: Array<HermesProfileSummary> = [];
     const mainMeta = yield* readProfileMetadata(hermesHome);
     profiles.push({
-      name: "main",
+      name: "default",
       path: hermesHome,
       isDefault: true,
       displayName: mainMeta.displayName || "Hermes",
@@ -438,12 +539,13 @@ const make = Effect.gen(function* () {
   const getDelegationRouting: HermesProfilesAndRoomsService["Service"]["getDelegationRouting"] =
     Effect.fn("HermesProfilesAndRoomsService.getDelegationRouting")(function* (profileId) {
       const normalizedProfileId = profileId?.trim() || undefined;
-      const raw = yield* bridge.httpJson({
-        method: "GET",
-        path: withProfileQuery("/api/delegation/routing", normalizedProfileId),
-        purpose: "native-http",
-        ...(normalizedProfileId ? { profileId: normalizedProfileId } : {}),
-      });
+      const raw = yield* bridge
+        .httpJson({
+          method: "GET",
+          path: withProfileQuery("/api/delegation/routing", normalizedProfileId),
+          purpose: "native-http",
+        })
+        .pipe(Effect.mapError((error) => annotateGatewayError("get delegation routing", error)));
       return normalizeDelegationRouting(raw);
     });
 
@@ -452,47 +554,58 @@ const make = Effect.gen(function* () {
       const profileId = input.profileId?.trim() || undefined;
       const profileField = profileId ? { profile: profileId } : {};
 
-      if (input.backend !== undefined) {
-        yield* bridge.httpJson({
-          method: "PUT",
-          path: withProfileQuery("/api/delegation/backend", profileId),
-          purpose: "native-http",
-          ...(profileId ? { profileId } : {}),
-          body: {
-            backend: input.backend,
-            ...profileField,
-          },
-        });
-      }
-
       if (input.modelMap !== undefined) {
-        yield* bridge.httpJson({
-          method: "PUT",
-          path: withProfileQuery("/api/delegation/backends/model_map", profileId),
-          purpose: "native-http",
-          ...(profileId ? { profileId } : {}),
-          body: {
-            options: input.modelMap.options,
-            ...(input.modelMap.default !== undefined ? { default: input.modelMap.default } : {}),
-            ...profileField,
-          },
-        });
+        yield* bridge
+          .httpJson({
+            method: "PUT",
+            path: withProfileQuery("/api/delegation/backends/model_map", profileId),
+            purpose: "native-http",
+            body: {
+              options: input.modelMap.options,
+              ...(input.modelMap.default !== undefined ? { default: input.modelMap.default } : {}),
+              ...profileField,
+            },
+          })
+          .pipe(
+            Effect.mapError((error) => annotateGatewayError("update delegation model_map", error)),
+          );
       }
 
       if (input.profileRoutes !== undefined) {
-        yield* bridge.httpJson({
-          method: "PUT",
-          path: withProfileQuery("/api/delegation/backends/profile_routes", profileId),
-          purpose: "native-http",
-          ...(profileId ? { profileId } : {}),
-          body: {
-            profiles: input.profileRoutes.profiles,
-            ...(input.profileRoutes.default !== undefined
-              ? { default: input.profileRoutes.default }
-              : {}),
-            ...profileField,
-          },
-        });
+        yield* bridge
+          .httpJson({
+            method: "PUT",
+            path: withProfileQuery("/api/delegation/backends/profile_routes", profileId),
+            purpose: "native-http",
+            body: {
+              profiles: input.profileRoutes.profiles,
+              ...(input.profileRoutes.default !== undefined
+                ? { default: input.profileRoutes.default }
+                : {}),
+              ...profileField,
+            },
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              annotateGatewayError("update delegation profile_routes", error),
+            ),
+          );
+      }
+
+      if (input.backend !== undefined) {
+        yield* bridge
+          .httpJson({
+            method: "PUT",
+            path: withProfileQuery("/api/delegation/backend", profileId),
+            purpose: "native-http",
+            body: {
+              backend: input.backend,
+              ...profileField,
+            },
+          })
+          .pipe(
+            Effect.mapError((error) => annotateGatewayError("update delegation backend", error)),
+          );
       }
 
       return yield* getDelegationRouting(profileId);
@@ -534,11 +647,17 @@ const make = Effect.gen(function* () {
     }
     const uuid = yield* random.uuidV4();
     const roomId = input.roomId?.trim() || `room-${uuid}`;
-    const members = input.members.map((member) => ({
-      member_id: member,
-      profile: member,
-      handle: member,
-    }));
+    const members = input.members.map((member) => {
+      const normalized = normalizeRoomProfileName(member);
+      return {
+        member_id: normalized,
+        profile: normalized,
+        handle: normalized,
+      };
+    });
+    const normalizedLeadMemberId = input.leadMemberId
+      ? normalizeRoomProfileName(input.leadMemberId)
+      : undefined;
 
     const createdRaw = yield* bridge.wsRpc("groups.create", {
       room_id: roomId,
@@ -572,16 +691,16 @@ const make = Effect.gen(function* () {
         purpose: input.purpose ?? "",
         notes: input.notes ?? "",
         ...(input.routing !== undefined ? { routing: input.routing } : {}),
-        ...(input.routing === "lead" && input.leadMemberId
-          ? { lead_member_id: input.leadMemberId }
+        ...(input.routing === "lead" && normalizedLeadMemberId
+          ? { lead_member_id: normalizedLeadMemberId }
           : {}),
       });
       routingApplied = true;
       if (input.routing !== undefined) {
         routing = input.routing;
       }
-      if (input.routing === "lead" && input.leadMemberId) {
-        leadMemberId = input.leadMemberId;
+      if (input.routing === "lead" && normalizedLeadMemberId) {
+        leadMemberId = normalizedLeadMemberId;
       }
     }
 
@@ -608,12 +727,18 @@ const make = Effect.gen(function* () {
     });
     const record = asRecord(raw) ?? {};
     const events = Array.isArray(record.events) ? record.events : [];
-    const nextSeqRaw = record.next_seq ?? record.nextSeq;
+    const nextSeqRaw = record.cursor ?? record.next_seq ?? record.nextSeq;
     const nextSeq = nextSeqRaw === null ? null : asOptionalNumber(nextSeqRaw);
+    const latestSeqRaw = record.latest_seq ?? record.latestSeq;
+    const latestSeq = latestSeqRaw === null ? null : asOptionalNumber(latestSeqRaw);
+    const hasMoreRaw = record.has_more ?? record.hasMore;
+    const hasMore = typeof hasMoreRaw === "boolean" ? hasMoreRaw : undefined;
     return {
       roomId: asString(record.room_id ?? record.roomId, input.roomId),
       events,
       ...(nextSeq !== undefined ? { nextSeq } : {}),
+      ...(latestSeq !== undefined ? { latestSeq } : {}),
+      ...(hasMore !== undefined ? { hasMore } : {}),
     } satisfies HermesRoomLogResult;
   });
 
