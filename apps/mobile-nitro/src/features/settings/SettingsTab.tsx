@@ -10,9 +10,10 @@ import { routePresentation } from "../../navigation/routePresentations.ts";
 import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { AgentsTabScreen } from "../agents/AgentsTabScreen.tsx";
+import { CodeTabScreen } from "../code/CodeTabScreen.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
-import { IssuesScreen } from "../issues/IssuesScreen.tsx";
-import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
+import { HubTabScreen } from "../hub/HubTabScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "../usage/UsageScreen.tsx";
 import {
@@ -50,7 +51,7 @@ import {
 } from "./VoiceScreens.tsx";
 
 const SettingsStack = createSheetSplitNavigator<
-  SettingsRoutes & DetailRoutes & Pick<UsageRoutes, "UsageAccount">
+  { readonly Hub: undefined } & SettingsRoutes & DetailRoutes & UsageRoutes
 >();
 
 /** Matches apps/mobile's pageRoute({ itemStyle: "standard" }) on iOS Settings pages without their own NavigationBar. */
@@ -97,14 +98,30 @@ export function SettingsTab() {
   const m = useMessages();
   return (
     <SettingsStack.Navigator
-      tabName="SettingsTab"
-      initialRouteName="Settings"
+      tabName="HubTab"
+      initialRouteName="Hub"
       screenOptions={routePresentation}
-      placeholder={<SplitEmptyDetail kind="settings" />}
+      placeholder={<SplitEmptyDetail kind="hub" />}
     >
+      <SettingsStack.Screen
+        name="Hub"
+        component={HubTabScreen}
+        options={{
+          title: m(
+            msg({ context: "navigation tab, personal agent hub, usage, and settings" })`Hub`,
+          ),
+        }}
+      />
+      <SettingsStack.Screen
+        name="Usage"
+        component={UsageScreen}
+        getId={() => "Usage"}
+        options={{ title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`) }}
+      />
       <SettingsStack.Screen
         name="Settings"
         component={SettingsScreen}
+        getId={() => "Settings"}
         options={{ title: m(msg("Settings")) }}
       />
       <SettingsStack.Screen
@@ -315,22 +332,32 @@ export function SettingsTab() {
         options={{ title: m(msg({ context: "navigation tab, list of chat threads" })`Chats`) }}
       />
       <SettingsStack.Screen
-        name="OverflowPullRequests"
-        component={PullRequestsScreen}
-        getId={() => "OverflowPullRequests"}
-        options={{ title: m(msg("Pull requests")) }}
+        name="OverflowAgents"
+        component={AgentsTabScreen}
+        getId={() => "OverflowAgents"}
+        options={{
+          title: m(
+            msg({ context: "navigation tab, control tower for agents and automations" })`Agents`,
+          ),
+        }}
       />
       <SettingsStack.Screen
-        name="OverflowIssues"
-        component={IssuesScreen}
-        getId={() => "OverflowIssues"}
-        options={{ title: m(msg({ context: "screen title, list of issues" })`Issues`) }}
+        name="OverflowCode"
+        component={CodeTabScreen}
+        getId={() => "OverflowCode"}
+        options={{
+          title: m(msg({ context: "navigation tab, projects, pull requests, and issues" })`Code`),
+        }}
       />
       <SettingsStack.Screen
-        name="OverflowUsage"
-        component={UsageScreen}
-        getId={() => "OverflowUsage"}
-        options={{ title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`) }}
+        name="OverflowHub"
+        component={HubTabScreen}
+        getId={() => "OverflowHub"}
+        options={{
+          title: m(
+            msg({ context: "navigation tab, personal agent hub, usage, and settings" })`Hub`,
+          ),
+        }}
       />
       <SettingsStack.Screen
         name="UsageAccount"

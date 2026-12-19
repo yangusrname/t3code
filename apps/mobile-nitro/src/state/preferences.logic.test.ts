@@ -105,8 +105,8 @@ describe("decodePreferences", () => {
       labsWarningAccepted: true,
       useLastProjectForNewThreads: false,
       lastThreadProject: { environmentId: "env-1", projectId: "proj-1" },
-      navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
-      hiddenNavigationTabs: ["usage"],
+      navigationTabOrder: ["chats", "code", "hub", "agents"],
+      hiddenNavigationTabs: ["agents"],
       threadSwipes: { full: "pin", secondary: "copy-thread" },
       threadRowLayout: {
         top: ["projectIcon", "title:truncate", "time"],

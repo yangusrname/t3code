@@ -125,28 +125,25 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "Archive":
       return "archive";
     case "OverflowChats":
-      return "overflow-threads";
-    case "OverflowPullRequests":
-      return "overflow-pullRequests";
-    case "OverflowIssues":
-      return "overflow-issues";
-    case "OverflowUsage":
-      return "overflow-usage";
+      return "overflow-chats";
+    case "OverflowAgents":
+      return "overflow-agents";
+    case "OverflowCode":
+      return "overflow-code";
+    case "OverflowHub":
+      return "overflow-hub";
     default:
       return null;
   }
 }
 
 const OVERFLOW_ROUTE: Readonly<
-  Record<
-    NavigationTab,
-    "OverflowChats" | "OverflowPullRequests" | "OverflowIssues" | "OverflowUsage"
-  >
+  Record<NavigationTab, "OverflowChats" | "OverflowAgents" | "OverflowCode" | "OverflowHub">
 > = {
-  threads: "OverflowChats",
-  pullRequests: "OverflowPullRequests",
-  issues: "OverflowIssues",
-  usage: "OverflowUsage",
+  chats: "OverflowChats",
+  agents: "OverflowAgents",
+  code: "OverflowCode",
+  hub: "OverflowHub",
 };
 
 /** apps/mobile's settings list, in its groups. Terms mirror its settings search keywords. */
@@ -523,7 +520,7 @@ export function SettingsScreen() {
   const posture = useIOSChromePosture();
   const inSidebar = splitRole === "sidebar" && splitExpanded;
   const showsBrandHeader = inSidebar || posture === "duo-folded";
-  const selectedSplitDetail = useSelectedSplitDetail("SettingsTab");
+  const selectedSplitDetail = useSelectedSplitDetail("HubTab");
   const selectedRowId = inSidebar ? selectedSettingsRowId(selectedSplitDetail) : null;
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const preferences = useAtomValue(preferencesAtom);

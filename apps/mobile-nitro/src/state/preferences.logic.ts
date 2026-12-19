@@ -23,7 +23,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileTheme";
 
-import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigationTabs.ts";
+import {
+  migrateLegacyTabKey,
+  NAVIGATION_TAB_ORDER,
+  type NavigationTab,
+} from "../navigation/navigationTabs.ts";
 
 // apps/mobile's lib/appearancePreferences.ts & lib/terminalPreferences.ts.
 export const DEFAULT_BASE_FONT_SIZE = 16;
@@ -407,7 +411,12 @@ const fieldOr = <A>(schema: Schema.Schema<A>, value: unknown, fallback: A): A =>
 
 function decodeNavigationTabs(value: unknown): ReadonlyArray<NavigationTab> {
   if (!Array.isArray(value) || value.length === 0) return [];
-  return value.filter(cachedSchemaIs(NavigationTabSchema));
+  const tabs: NavigationTab[] = [];
+  for (const item of value) {
+    const tab = migrateLegacyTabKey(item);
+    if (tab !== null && !tabs.includes(tab)) tabs.push(tab);
+  }
+  return tabs;
 }
 
 function decodeThreadRowLayout(value: unknown): Readonly<Record<string, ReadonlyArray<string>>> {

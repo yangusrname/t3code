@@ -247,7 +247,7 @@ function SubsectionLabel({ title, count }: { readonly title: string; readonly co
   );
 }
 
-function ControlTowerSection(props: {
+export function ControlTowerSection(props: {
   readonly hostTasks: PersonalHostTasksSnapshot | null;
   readonly waiting: boolean;
   readonly errorDetail: string | null;
@@ -1686,18 +1686,16 @@ function FilesTab({ environmentId }: { readonly environmentId: EnvironmentId }) 
   );
 }
 
-/** Personal Agent Hub detail screen: Overview, Soul, Memory, Files, Skills, Automations, Devices. */
-export function PersonalAgentHubScreen() {
+/** Reusable Personal Agent Hub body: Overview, Soul, Memory, Files, Skills, Automations, Devices. */
+export function PersonalAgentHubContent(props: {
+  readonly environmentId: EnvironmentId;
+  readonly initialTab?: HubTab;
+}) {
   const theme = useTheme();
   const m = useMessages();
-  const params = useRoute().params as DetailRoutes["PersonalAgentHub"];
-  const environmentId = params.environmentId;
-  const [activeTab, setActiveTab] = useState<HubTab>(params.initialTab ?? "overview");
+  const { environmentId } = props;
+  const [activeTab, setActiveTab] = useState<HubTab>(props.initialTab ?? "overview");
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const environmentLabel = useAtomValue(
-    environmentPresentations.presentationsAtom,
-    (map) => map.get(environmentId)?.entry.target.label ?? "",
-  );
 
   const tabs: ReadonlyArray<{
     readonly value: HubTab;
@@ -1715,12 +1713,6 @@ export function PersonalAgentHubScreen() {
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <NavigationBar
-        title={{
-          text: m(msg("Personal Agent")),
-          ...(environmentLabel === "" ? {} : { subtitle: environmentLabel }),
-        }}
-      />
       <ScrollView
         showsHorizontalScrollIndicator={false}
         contentInsetAdjustmentBehavior="never"
@@ -1792,6 +1784,33 @@ export function PersonalAgentHubScreen() {
           <PersonalAgentDevicesTab environmentId={environmentId} canOperate={canOperate} />
         )}
       </View>
+    </View>
+  );
+}
+
+/** Personal Agent Hub detail screen: Overview, Soul, Memory, Files, Skills, Automations, Devices. */
+export function PersonalAgentHubScreen() {
+  const theme = useTheme();
+  const m = useMessages();
+  const params = useRoute().params as DetailRoutes["PersonalAgentHub"];
+  const environmentId = params.environmentId;
+  const environmentLabel = useAtomValue(
+    environmentPresentations.presentationsAtom,
+    (map) => map.get(environmentId)?.entry.target.label ?? "",
+  );
+
+  return (
+    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <NavigationBar
+        title={{
+          text: m(msg("Personal Agent")),
+          ...(environmentLabel === "" ? {} : { subtitle: environmentLabel }),
+        }}
+      />
+      <PersonalAgentHubContent
+        environmentId={environmentId}
+        {...(params.initialTab === undefined ? {} : { initialTab: params.initialTab })}
+      />
     </View>
   );
 }

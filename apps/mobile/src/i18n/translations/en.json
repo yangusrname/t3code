@@ -6,9 +6,12 @@
   "20bcb51b72f81d18": "Load anyway",
   "ff043b6f11a3c75e": "This file is too large to preview.",
   "1cddd78588e82fc5": "Chats",
+  "b234b1a00859d73b": "Agents",
+  "5a93cf061ed9a5bf": "Code",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",
   "3230b4dad06dff84": "Usage",
+  "495313c9743d7bc9": "Connect an environment to configure your personal agent, memory, skills, and devices.",
   "1d27750e85c2b8dc": "Account",
   "a959d634705a5dc5": "New chat",
   "744985ab3a0d1e4e": "Cancel",
@@ -29,6 +32,11 @@
   "b6f2c11f3498c3cd": "Choose a workflow run from the sidebar to inspect it.",
   "6f8e69a7f5021c9c": "Select a pull request",
   "73c0b71886204b98": "Choose a pull request from the sidebar to review it.",
+  "39ab69f70f62f398": "Select a thread or task",
+  "7960e1f2b1be292c": "Choose an agent thread or task from the sidebar to inspect it.",
+  "c71b676c72def784": "Hub",
+  "71ed51a6cf821e7a": "Personal Agent Hub",
+  "ad69b23f8a08ee83": "Choose Usage, Settings, or a personal agent tool from the sidebar.",
   "8ec215d16420c7ad": "Select a setting",
   "8ab0b82371b72126": "Choose a page from the sidebar.",
   "cb0dfc74bf4b1a47": "Select an issue",
@@ -239,6 +247,7 @@
   "4254e3d054697333": ["Next reset ", ["time"]],
   "d476966d0432c477": ["Reset ", ["time"]],
   "d4111b58decfa721": "Reset time unavailable",
+  "a150b05df02dad3c": "Automations & briefings",
   "7f259835c8818a22": "Enter a URL",
   "f2c28d57ce1b0bae": "Picture in picture is unavailable",
   "3e2baa73d40b4fe6": "Could not open this address",
@@ -324,6 +333,7 @@
   "70ea96f13745580c": "Copy",
   "79be67c8885af022": "Reconnect",
   "d3525873a1d4f72a": "New tab",
+  "93ab34f09de93274": "New coding chat",
   "25ac3bfd75b701a9": ["New device signed in to ", ["environment"]],
   "eafabd7f251f7a5b": [
     "New device signed in to ",
@@ -849,6 +859,12 @@
   "29a923a7d62653b4": "closes",
   "7f77eca3a806c5db": "Linked threads",
   "d35e15e79ab8b8eb": "Untitled thread",
+  "a400c4040bb2a105": "Approval",
+  "84f46bbfb6d142e3": "Input",
+  "e039fc4802a721be": "Active threads",
+  "16a5f2c0abecbaef": "No agents are actively running.",
+  "8e87a705b94895b2": "Running",
+  "10ec6c1ff35e3daa": "Connect an environment to inspect host tasks and automations.",
   "8000324897b0612e": "Archived thread",
   "ade9e61c4ba82bd0": "Project",
   "ba3fa151a0d1cbad": "Load older comments",
@@ -1073,11 +1089,25 @@
   "8c4198a93c7a7d50": "Could not load automations",
   "c6917cce3ac2768a": "Loading automations…",
   "78807d2cfb173b59": "Automations",
+  "1b860f77fd99f982": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active"],
+        "other": [["count"], " active"]
+      }
+    ]
+  ],
   "b84619a32ca45e95": "No scheduled automations configured.",
   "b5158e38b332fd22": "Could not load briefings",
   "ddc029528fe2aa44": "Briefings",
   "57596f571194c626": "Loading briefings…",
   "906817a75c60fa95": "No recent briefings yet.",
+  "8af5d05abaf2926f": "Control Tower",
+  "0ce778bde3b38ccb": "Connect an environment to view automations and briefings.",
+  "4b4347a583a51a97": "Needs you",
+  "bfc6944799c34079": "No pending approvals or questions right now.",
   "f4620d0bb434765d": "Subtitle",
   "0a906b60b50b43cf": "Workspace path",
   "1836dd3666028039": "Behavior",
@@ -2490,7 +2520,7 @@
   "e16a9dad2a2b646f": "Connect an environment to try its betas.",
   "115808deb6cce3ae": "Beta: Agent feedback",
   "0679c5c182b11ff5": ["Beta: Agent feedback · ", ["label"]],
-  "2e9a0d339c3466d9": "The bottom bar shows the first three enabled sections alongside Settings. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.",
+  "b3daea350834eafc": "Choose which of the four main tabs appear in the bottom bar and their order. Hub stays available so Usage and Settings remain reachable. Saved on this device.",
   "55e1dbf06069a49a": "Tab order",
   "2d1af586539c9b77": "Hidden",
   "4679260d9418bfce": ["Tab ", ["position"]],
@@ -2615,6 +2645,16 @@
       {
         "one": [["count"], " checkout"],
         "other": [["count"], " checkouts"]
+      }
+    ]
+  ],
+  "4a97be57b2f15e38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " worktree"],
+        "other": [["count"], " worktrees"]
       }
     ]
   ],
@@ -2997,6 +3037,7 @@
   "ce60d0ef054940d7": "webhook",
   "6eefc4a4a2fea182": "Code",
   "ecba5df38e97ffdd": "Projects",
+  "462653ea16fa2387": "Connect an environment with repositories to start coding.",
   "820956969bef9b61": "project",
   "e893a8622cbc024f": "overview",
   "92163b55f329fb76": "checkouts",

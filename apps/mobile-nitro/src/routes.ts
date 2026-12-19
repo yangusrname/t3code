@@ -371,9 +371,9 @@ export type SettingsRoutes = {
   ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;
-  OverflowPullRequests: undefined;
-  OverflowIssues: undefined;
-  OverflowUsage: undefined;
+  OverflowAgents: undefined;
+  OverflowCode: undefined;
+  OverflowHub: undefined;
 };
 
 export type UsageRoutes = {
@@ -386,17 +386,17 @@ export type UsageRoutes = {
   };
 };
 
-/** The Chats, PRs, and Issues tabs' stacks: their root screen, then the details they push. */
+/** The Chats, Agents, and Code tabs' stacks: their root screen, then the details they push. */
 export type TabStackRoutes = {
   Chats: undefined;
-  PullRequestList: undefined;
-  IssueList: undefined;
+  Agents: undefined;
+  Code: undefined;
+  Hub: undefined;
 } & DetailRoutes;
 
 export type TabRoutes = {
   Chats: undefined;
-  PullRequests: undefined;
-  IssuesTab: undefined;
-  UsageTab: undefined;
-  SettingsTab: undefined;
+  AgentsTab: undefined;
+  CodeTab: undefined;
+  HubTab: undefined;
 };

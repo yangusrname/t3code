@@ -111,9 +111,9 @@ export type SettingsLinkScreen =
         | "Project"
         | "LicenseDetail"
         | "OverflowChats"
-        | "OverflowPullRequests"
-        | "OverflowIssues"
-        | "OverflowUsage"
+        | "OverflowAgents"
+        | "OverflowCode"
+        | "OverflowHub"
       >;
     };
 

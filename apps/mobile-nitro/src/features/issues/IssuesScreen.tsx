@@ -33,7 +33,7 @@ import {
   useState,
 } from "react";
 import { Platform } from "nitro-ui-core";
-import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { ListDataSource, List, type ListRenderers, Text, View } from "nitro-ui-renderer";
 
 import { type MessageResolver, m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -597,10 +597,7 @@ export function IssuesScreen() {
   );
 
   const splitRole = useSplitRole();
-  const route = useRoute();
-  const selectedSplitDetail = useSelectedSplitDetail(
-    route.name === "IssueList" ? "IssuesTab" : "PullRequests",
-  );
+  const selectedSplitDetail = useSelectedSplitDetail("CodeTab");
   const selectedIssueKey =
     splitRole === "sidebar" &&
     selectedSplitDetail?.name === "Issue" &&

@@ -23,10 +23,10 @@ import { useTheme } from "../../ui/theme.ts";
 import { Note, SettingsPage } from "./controls.tsx";
 
 export const NAVIGATION_TAB_ICONS: Readonly<Record<NavigationTab, string>> = {
-  threads: "text.bubble",
-  pullRequests: "arrow.triangle.branch",
-  usage: "chart.bar.xaxis",
-  issues: "smallcircle.filled.circle",
+  chats: "bubble.left.and.bubble.right",
+  agents: "cpu",
+  code: "chevron.left.forwardslash.chevron.right",
+  hub: "sparkles",
 };
 
 function IconActionButton(props: {
@@ -76,7 +76,7 @@ export function NavigationTabsScreen() {
       <Note>
         {m(
           msg(
-            "The bottom bar shows the first three enabled sections alongside Settings. Remaining sections appear at the top of Settings. Hidden sections appear only here. Settings always stays last. Saved on this device.",
+            "Choose which of the four main tabs appear in the bottom bar and their order. Hub stays available so Usage and Settings remain reachable. Saved on this device.",
           ),
         )}
       </Note>
@@ -84,6 +84,7 @@ export function NavigationTabsScreen() {
         {order.map((tab, index) => {
           const isHidden = hidden.includes(tab);
           const enabledIndex = enabled.indexOf(tab);
+          const lockVisibility = tab === "hub";
           const status = isHidden
             ? m(msg({ context: "navigation tab visibility status" })`Hidden`)
             : enabledIndex >= 0 && enabledIndex < capacity
@@ -128,6 +129,7 @@ export function NavigationTabsScreen() {
               </View>
               <IconActionButton
                 icon={isHidden ? "eye.slash" : "eye"}
+                disabled={lockVisibility}
                 onPress={() => {
                   void savePreferences({
                     hiddenNavigationTabs: toggleNavigationTabVisibility(
