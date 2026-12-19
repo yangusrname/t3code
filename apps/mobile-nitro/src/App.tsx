@@ -15,6 +15,7 @@ import commentIcon from "./ui/icons/pierre/comment.svg";
 import cpuIcon from "./ui/icons/pierre-android/cpu.svg";
 import sparklesIcon from "./ui/icons/pierre-android/sparkles.svg";
 import { AgentsTabScreen } from "./features/agents/AgentsTabScreen.tsx";
+import { useAgentsTabBadge } from "./features/agents/controlTowerBadge.ts";
 import { CodeTabScreen } from "./features/code/CodeTabScreen.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
@@ -218,6 +219,7 @@ function NativeChromeSync() {
 
 function TabsScreen() {
   const m = useMessages();
+  const agentsTabBadge = useAgentsTabBadge();
   const visibleTabsKey = useAtomValue(visibleTabsKeyAtom);
   const parsedTabs = (
     visibleTabsKey ? visibleTabsKey.split(",") : []
@@ -296,6 +298,7 @@ function TabsScreen() {
                   component={AgentsTab}
                   options={{
                     title: m(NAVIGATION_TAB_LABELS.agents),
+                    ...(agentsTabBadge === undefined ? {} : { tabBarBadge: agentsTabBadge }),
                     tabBarIcon: Platform.select({
                       ios: { sfSymbol: "cpu" },
                       android: cpuIcon,

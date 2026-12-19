@@ -157,6 +157,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic, isListScrolling, waitForScrollIdle } from "../../ui/uikit.ts";
 import { HostPressurePill } from "./HostPressurePill.tsx";
+import { HomeExternalSessionsCard } from "../agents/HomeExternalSessionsCard.tsx";
 import { HomeAgentRoomsCard } from "../personalAgent/HomeAgentRoomsCard.tsx";
 import { PersonalAgentCard } from "./PersonalAgentCard.tsx";
 import * as Actions from "./threadListActions.ts";
@@ -2061,6 +2062,24 @@ function ChatsContent() {
                 title,
               },
             )
+          }
+        />
+      ) : null}
+      {domainFilter === "external" &&
+      !searching &&
+      !selectionMode &&
+      (personalAgentEntry?.environmentId ?? connectedEnvironments[0]?.environmentId) ? (
+        <HomeExternalSessionsCard
+          environmentId={
+            personalAgentEntry?.environmentId ?? connectedEnvironments[0]!.environmentId
+          }
+          onOpenThread={(environmentId, threadId, title, subtitle) =>
+            selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
+              environmentId,
+              threadId,
+              title,
+              subtitle,
+            })
           }
         />
       ) : null}

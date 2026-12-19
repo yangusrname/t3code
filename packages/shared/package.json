@@ -776,6 +776,10 @@
     "./hermesRoom": {
       "types": "./src/hermesRoom.ts",
       "import": "./src/hermesRoom.ts"
+    },
+    "./controlTower": {
+      "types": "./src/controlTower.ts",
+      "import": "./src/controlTower.ts"
     }
   },
   "scripts": {

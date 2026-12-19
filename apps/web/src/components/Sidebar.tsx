@@ -125,6 +125,8 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { NeedsYouBadge } from "./agents/NeedsYouBadge";
+import { SidebarExternalSessionsSection } from "./agents/SidebarExternalSessionsSection";
 import { SidebarAgentRoomsSection } from "./personalAgent/SidebarAgentRoomsSection";
 import { SidebarPersonalAgentCard } from "./sidebar/SidebarPersonalAgentCard";
 import {
@@ -3964,11 +3966,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 variant="ghost"
                 render={
                   <Link
-                    to="/personal-agent"
-                    search={{
-                      ...(personalAgentEntry ? { env: personalAgentEntry.environmentId } : {}),
-                      tab: "overview",
-                    }}
+                    to="/agents"
+                    search={personalAgentEntry ? { env: personalAgentEntry.environmentId } : {}}
                   />
                 }
               >
@@ -3976,6 +3975,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 <span>
                   <T>Agents</T>
                 </span>
+                <NeedsYouBadge />
               </Button>
               <Button
                 size="xs"
@@ -4066,6 +4066,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               <SidebarAgentRoomsSection
                 environmentId={personalAgentEntry.environmentId}
                 canOperate={canOperatePersonalAgent}
+                onNavigate={() => {
+                  if (isMobile) setOpenMobile(false);
+                }}
+              />
+            ) : null}
+            {!isSearchingThreads &&
+            domainFilter === "external" &&
+            (personalAgentEntry?.environmentId ?? connectedEnvironmentIds[0]) ? (
+              <SidebarExternalSessionsSection
+                environmentId={personalAgentEntry?.environmentId ?? connectedEnvironmentIds[0]!}
                 onNavigate={() => {
                   if (isMobile) setOpenMobile(false);
                 }}

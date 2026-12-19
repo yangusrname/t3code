@@ -2,6 +2,7 @@ import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
 import type {
   AssetResource,
+  ControlTowerSubagentNode,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -274,6 +275,10 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly environmentId: EnvironmentId;
     readonly roomId: string;
     readonly title?: string;
+  };
+  SubagentTail: {
+    readonly environmentId: EnvironmentId;
+    readonly node: ControlTowerSubagentNode;
   };
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
   /** A linked environment's thread, read-only through `viaEnvironmentId`'s link. */

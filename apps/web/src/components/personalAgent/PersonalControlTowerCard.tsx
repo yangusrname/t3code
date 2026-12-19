@@ -1,5 +1,5 @@
 import { type EnvironmentId, type PersonalSubagentThreadSummary } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import {
   ActivityIcon,
@@ -71,8 +71,15 @@ export function PersonalControlTowerCard({
       ? serverEnvironment.personalAgentHostTasks({ environmentId, input: {} })
       : null,
   );
+  const controlTowerQuery = useEnvironmentQuery(
+    serverEnvironment.controlTowerSnapshot({
+      environmentId,
+      input: { includeExternal: false },
+    }),
+  );
 
   const snapshot = hostTasksQuery.data;
+  const controlTower = controlTowerQuery.data;
 
   return (
     <section className="space-y-4 rounded-xl border bg-card p-5">
@@ -83,6 +90,16 @@ export function PersonalControlTowerCard({
             <h3 className="text-sm font-semibold text-foreground">
               {gt`Multi-Agent & Host Tasks`}
             </h3>
+            {controlTower !== null && controlTower.needsYou.length > 0 ? (
+              <Badge size="sm" variant="warning">
+                {gt`${{ count: controlTower.needsYou.length }} needs you`}
+              </Badge>
+            ) : null}
+            {controlTower !== null ? (
+              <Badge size="sm" variant="outline">
+                {gt`${{ count: controlTower.sessions.length }} active`}
+              </Badge>
+            ) : null}
             {snapshot !== null ? (
               <Badge size="sm" variant="outline">
                 {gt`Captured ${{ time: formatPersonalIsoTimestamp(snapshot.capturedAt) }}`}
@@ -94,17 +111,27 @@ export function PersonalControlTowerCard({
           </p>
         </div>
 
-        {supportsHostTasks ? (
+        <div className="flex items-center gap-1.5">
           <Button
             size="xs"
-            variant="outline"
-            disabled={hostTasksQuery.isPending}
-            onClick={() => hostTasksQuery.refresh()}
+            variant="secondary"
+            render={<Link to="/agents" search={{ env: environmentId }} />}
           >
-            <RefreshCwIcon />
-            <span>{hostTasksQuery.isPending ? gt`Refreshing…` : gt`Refresh`}</span>
+            <ExternalLinkIcon />
+            <span>{gt`Open Control Tower`}</span>
           </Button>
-        ) : null}
+          {supportsHostTasks ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={hostTasksQuery.isPending}
+              onClick={() => hostTasksQuery.refresh()}
+            >
+              <RefreshCwIcon />
+              <span>{hostTasksQuery.isPending ? gt`Refreshing…` : gt`Refresh`}</span>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       {!supportsHostTasks ? (

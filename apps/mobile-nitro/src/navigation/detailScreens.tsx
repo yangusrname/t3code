@@ -1,6 +1,7 @@
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
+import { SubagentTailScreen } from "../features/agents/SubagentTailScreen.tsx";
 import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.tsx";
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
@@ -350,6 +351,18 @@ export function detailScreens(m: MessageResolver) {
         component={HermesRoomScreen}
         getId={({ params }) => `hermes-room:${params.environmentId}:${params.roomId}`}
         options={({ route }) => ({ title: route.params.title ?? m(msg("Agent Room")) })}
+      />
+      <DetailStack.Screen
+        name="SubagentTail"
+        component={SubagentTailScreen}
+        getId={({ params }) => `subagent-tail:${params.environmentId}:${params.node.id}`}
+        options={({ route }) => ({
+          title:
+            route.params.node.title.trim() ||
+            route.params.node.subagentId ||
+            route.params.node.processId ||
+            m(msg("Subagent")),
+        })}
       />
       <DetailStack.Screen
         name="LinkedThread"
