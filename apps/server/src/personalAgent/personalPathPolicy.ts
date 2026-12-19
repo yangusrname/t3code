@@ -28,7 +28,7 @@ export function normalizeHermesProfileId(
 ): Effect.Effect<string | undefined, PersonalAgentHubError> {
   const trimmed = raw?.trim() ?? "";
   if (trimmed.length === 0 || trimmed === "default" || trimmed === "main") {
-    return Effect.succeed(undefined);
+    return Effect.undefined;
   }
   if (!HERMES_PROFILE_SLUG_PATTERN.test(trimmed)) {
     return Effect.fail(

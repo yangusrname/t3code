@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  type HermesGatewayEvent,
+  HermesGatewayError,
   MessageId,
   type OrchestrationV2ThreadProjection,
   ProjectId,
@@ -16,11 +18,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Stream from "effect/Stream";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
+import * as DirectPushService from "../push/DirectPushService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
 import * as PersonalAutomationsService from "./PersonalAutomationsService.ts";
 
 function buildThreadProjection(input: {
@@ -96,6 +102,21 @@ function makeAutomationsTestLayer(options: {
   readonly personalThreadId?: ThreadId;
   readonly projections?: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection>;
   readonly dispatchedPrompts?: Array<string>;
+  readonly gatewayStatus?: "connected" | "offline" | "draining";
+  readonly httpJson?: (
+    input: HermesGatewayBridge.HermesGatewayHttpJsonInput,
+  ) => Effect.Effect<unknown, HermesGatewayError>;
+  readonly wsRpc?: (
+    method: string,
+    params?: Record<string, unknown>,
+  ) => Effect.Effect<unknown, HermesGatewayError>;
+  readonly importSession?: (input: {
+    readonly projectId: ProjectId;
+    readonly instanceId: ProviderInstanceId;
+    readonly sessionId: string;
+    readonly title?: string;
+  }) => Effect.Effect<{ readonly threadId: ThreadId; readonly imported: boolean }>;
+  readonly pushAlerts?: Array<DirectPushService.DirectPushAlertInput>;
 }) {
   const projectId = ProjectId.make("project-1");
   const settingsLayer = ServerSettings.ServerSettingsService.layerTest({
@@ -169,11 +190,55 @@ function makeAutomationsTestLayer(options: {
       }),
   });
 
+  const bridgeLayer = Layer.succeed(HermesGatewayBridge.HermesGatewayBridge, {
+    getStatus: () => Effect.succeed(options.gatewayStatus ?? "offline"),
+    wsRpc: <Res = unknown>(method: string, params?: Record<string, unknown>) =>
+      (options.wsRpc
+        ? options.wsRpc(method, params)
+        : Effect.fail(
+            new HermesGatewayError({ code: "offline", detail: "Hermes gateway is offline." }),
+          )
+      ).pipe(Effect.map((res) => res as Res)),
+    httpJson: <Res = unknown>(input: HermesGatewayBridge.HermesGatewayHttpJsonInput) =>
+      (options.httpJson
+        ? options.httpJson(input)
+        : Effect.fail(
+            new HermesGatewayError({ code: "offline", detail: "Hermes gateway is offline." }),
+          )
+      ).pipe(Effect.map((res) => res as Res)),
+    events: Stream.empty as Stream.Stream<HermesGatewayEvent>,
+  });
+
+  const acpSessionsLayer = Layer.succeed(AcpRegistrySessions.AcpRegistrySessions, {
+    importSession: (input: {
+      readonly projectId: ProjectId;
+      readonly instanceId: ProviderInstanceId;
+      readonly sessionId: string;
+      readonly title?: string;
+    }) =>
+      options.importSession
+        ? options.importSession(input)
+        : Effect.succeed({
+            threadId: ThreadId.make(`imported-${input.sessionId}`),
+            imported: true,
+          }),
+  } as unknown as AcpRegistrySessions.AcpRegistrySessions["Service"]);
+
+  const pushLayer = Layer.succeed(DirectPushService.DirectPushService, {
+    sendAlert: (input: DirectPushService.DirectPushAlertInput) => {
+      options.pushAlerts?.push(input);
+      return Effect.succeed({ sent: 1, pruned: 0 });
+    },
+  } as unknown as DirectPushService.DirectPushService["Service"]);
+
   const deps = Layer.mergeAll(
     settingsLayer,
     scheduledLayer,
     threadsLayer,
     processRunnerLayer,
+    bridgeLayer,
+    acpSessionsLayer,
+    pushLayer,
     Layer.succeed(HostProcess.HomeDirectory, options.homeDir),
     Layer.succeed(HostProcess.Environment, {}),
     Layer.succeed(HostProcess.Platform, "linux" as NodeJS.Platform),
@@ -361,6 +426,201 @@ describe("PersonalAutomationsService", () => {
         );
         expect(scheduledBriefing?.title).toBe("Morning T3 Digest");
         expect(scheduledBriefing?.source).toBe("t3");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "uses gateway /api/cron/jobs* and cron.submit when online without mutating jobs.json",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-automations-gw-" });
+        const httpCalls: Array<HermesGatewayBridge.HermesGatewayHttpJsonInput> = [];
+        const wsCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+
+        const result = yield* Effect.gen(function* () {
+          const service = yield* PersonalAutomationsService.PersonalAutomationsService;
+          const upserted = yield* service.upsertHermesCron({
+            name: "Gateway Morning Brief",
+            schedule: "0 9 * * *",
+            prompt: "Send morning brief",
+          });
+          const toggled = yield* service.toggleHermesCron({
+            id: "gw-job-1",
+            enabled: false,
+          });
+          const runResult = yield* service.runHermesCronNow({ id: "gw-job-1" });
+          return { upserted, toggled, runResult };
+        }).pipe(
+          Effect.provide(
+            makeAutomationsTestLayer({
+              homeDir,
+              gatewayStatus: "connected",
+              httpJson: (input) => {
+                httpCalls.push(input);
+                if (input.method === "GET" && input.path.startsWith("/api/cron/jobs")) {
+                  return Effect.succeed([
+                    {
+                      id: "gw-job-1",
+                      name: "Gateway Morning Brief",
+                      schedule_display: "0 9 * * *",
+                      prompt: "Send morning brief",
+                      enabled: true,
+                      state: "scheduled",
+                      next_run_at: "2026-12-20T09:00:00.000Z",
+                    },
+                  ]);
+                }
+                return Effect.succeed({ ok: true, id: "gw-job-1" });
+              },
+              wsRpc: (method, params) => {
+                wsCalls.push({ method, ...(params ? { params } : {}) });
+                if (method === "cron.submit") {
+                  return Effect.succeed({ session_id: "cron-sess-1", admission_id: "adm-1" });
+                }
+                return Effect.succeed({});
+              },
+            }),
+          ),
+        );
+
+        expect(result.runResult.dispatched).toBe(true);
+        const createCall = httpCalls.find(
+          (call) => call.method === "POST" && call.path === "/api/cron/jobs",
+        );
+        expect(createCall).toBeDefined();
+        expect(createCall?.profileId).toBeUndefined();
+        expect(createCall?.body).toEqual({
+          name: "Gateway Morning Brief",
+          schedule: "0 9 * * *",
+          prompt: "Send morning brief",
+          paused: false,
+          deliver: "local",
+        });
+
+        const pauseCall = httpCalls.find(
+          (call) => call.method === "POST" && call.path === "/api/cron/jobs/gw-job-1/pause",
+        );
+        expect(pauseCall).toBeDefined();
+
+        expect(wsCalls).toHaveLength(1);
+        expect(wsCalls[0]?.method).toBe("cron.submit");
+        expect(wsCalls[0]?.params?.job_id).toBe("gw-job-1");
+        expect(wsCalls[0]?.params?.extra_prompt).toBeNull();
+        expect(typeof wsCalls[0]?.params?.request_id).toBe("string");
+        expect(String(wsCalls[0]?.params?.request_id)).not.toContain(":");
+        expect(result.upserted.items.find((item) => item.id === "gw-job-1")?.nextRunAt).toBe(
+          "2026-12-20T09:00:00.000Z",
+        );
+
+        // No offline jobs.json was written when gateway handled the mutation.
+        const jobsPath = `${homeDir}/.hermes/cron/jobs.json`;
+        expect(yield* fs.exists(jobsPath)).toBe(false);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "lists inbox items with push alerts for newly observed unread entries, marks read, and continues via prompt.submit + importSession",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-automations-inbox-" });
+        const wsCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+        const importedCalls: Array<{
+          projectId: ProjectId;
+          instanceId: ProviderInstanceId;
+          sessionId: string;
+        }> = [];
+        const pushAlerts: Array<DirectPushService.DirectPushAlertInput> = [];
+
+        const result = yield* Effect.gen(function* () {
+          const service = yield* PersonalAutomationsService.PersonalAutomationsService;
+          const firstList = yield* service.listInbox({ profileId: "researcher" });
+          const secondList = yield* service.listInbox({ profileId: "researcher" });
+          const readRes = yield* service.markInboxRead({
+            profileId: "researcher",
+            sessionId: "inbox-sess-1",
+          });
+          const continued = yield* service.continueInboxItem({
+            profileId: "researcher",
+            sessionId: "inbox-sess-1",
+            replyText: "Please dig deeper into item #2.",
+          });
+          return { firstList, secondList, readRes, continued };
+        }).pipe(
+          Effect.provide(
+            makeAutomationsTestLayer({
+              homeDir,
+              gatewayStatus: "connected",
+              pushAlerts,
+              importSession: (input) => {
+                importedCalls.push(input);
+                return Effect.succeed({
+                  threadId: ThreadId.make("t3-thread-inbox-1"),
+                  imported: true,
+                });
+              },
+              wsRpc: (method, params) => {
+                wsCalls.push({ method, ...(params ? { params } : {}) });
+                if (method === "inbox.list") {
+                  return Effect.succeed({
+                    items: [
+                      {
+                        session_id: "inbox-sess-1",
+                        job_id: "job-digest",
+                        job_name: "Daily Digest",
+                        delivered_at: 1_766_000_000,
+                        preview: "3 important updates ready",
+                        unread: true,
+                        running: false,
+                      },
+                    ],
+                    unread_count: 1,
+                  });
+                }
+                if (method === "inbox.read") {
+                  return Effect.succeed({ session_id: "inbox-sess-1", unread: false });
+                }
+                if (method === "session.resume") {
+                  return Effect.succeed({ session_id: "inbox-sess-1" });
+                }
+                if (method === "prompt.submit") {
+                  return Effect.succeed({ admission_id: "adm-inbox-1" });
+                }
+                return Effect.succeed({});
+              },
+            }),
+          ),
+        );
+
+        expect(result.firstList.unreadCount).toBe(1);
+        expect(result.firstList.items[0]).toEqual({
+          sessionId: "inbox-sess-1",
+          jobId: "job-digest",
+          jobName: "Daily Digest",
+          deliveredAt: 1_766_000_000,
+          preview: "3 important updates ready",
+          unread: true,
+          running: false,
+        });
+        expect(result.secondList.unreadCount).toBe(1);
+        // Only alerted once for the same unread inbox item.
+        expect(pushAlerts).toHaveLength(1);
+        expect(pushAlerts[0]?.title).toBe("Daily Digest");
+
+        expect(result.readRes).toEqual({ sessionId: "inbox-sess-1", unread: false });
+        expect(result.continued).toEqual({ threadId: ThreadId.make("t3-thread-inbox-1") });
+        expect(importedCalls).toHaveLength(1);
+        expect(importedCalls[0]?.sessionId).toBe("inbox-sess-1");
+
+        const resumeIdx = wsCalls.findIndex((c) => c.method === "session.resume");
+        const submitIdx = wsCalls.findIndex((c) => c.method === "prompt.submit");
+        expect(resumeIdx).toBeGreaterThanOrEqual(0);
+        expect(submitIdx).toBeGreaterThan(resumeIdx);
+        expect(wsCalls[submitIdx]?.params?.session_id).toBe("inbox-sess-1");
+        expect(wsCalls[submitIdx]?.params?.text).toBe("Please dig deeper into item #2.");
+        expect(wsCalls[submitIdx]?.params?.profile).toBe("researcher");
+        expect(typeof wsCalls[submitIdx]?.params?.submission_id).toBe("string");
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

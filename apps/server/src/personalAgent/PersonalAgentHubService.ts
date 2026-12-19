@@ -13,6 +13,7 @@ import {
   type PersonalAgentMemoryScope,
   type PersonalAgentMemorySection,
   type PersonalAgentMemorySnapshot,
+  type PersonalAgentProfileInput,
   type PersonalAgentSaveMemoryInput,
   type PersonalAgentSaveSoulInput,
   type PersonalAgentSettings,
@@ -51,6 +52,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as DirectPushService from "../push/DirectPushService.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { isFilesystemRoot } from "../worktreesDirectory.ts";
+import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
 import {
   appendDeduplicatedMemoryEntries,
   deleteMemoryEntry,
@@ -58,7 +60,11 @@ import {
   parseMemoryEntries,
   upsertMemoryEntry,
 } from "./memoryParser.ts";
-import { expandPersonalPath, makePersonalPathPolicy } from "./personalPathPolicy.ts";
+import {
+  expandPersonalPath,
+  makePersonalPathPolicy,
+  resolveProfileHermesHome,
+} from "./personalPathPolicy.ts";
 
 const DEFAULT_MEMORY_CHAR_LIMIT = 2200;
 const DEFAULT_USER_CHAR_LIMIT = 1375;
@@ -143,15 +149,18 @@ export class PersonalAgentHubService extends Context.Service<
     readonly updateSettings: (
       patch: PersonalAgentSettingsPatch,
     ) => Effect.Effect<PersonalAgentSettings, PersonalAgentHubError>;
-    readonly getSoul: () => Effect.Effect<PersonalAgentSoulDocument, PersonalAgentHubError>;
+    readonly getSoul: (
+      input?: PersonalAgentProfileInput,
+    ) => Effect.Effect<PersonalAgentSoulDocument, PersonalAgentHubError>;
     readonly saveSoul: (
       input: PersonalAgentSaveSoulInput,
     ) => Effect.Effect<PersonalAgentSoulDocument, PersonalAgentHubError>;
-    readonly restoreSoulBackup: () => Effect.Effect<
-      PersonalAgentSoulDocument,
-      PersonalAgentHubError
-    >;
-    readonly getMemory: () => Effect.Effect<PersonalAgentMemorySnapshot, PersonalAgentHubError>;
+    readonly restoreSoulBackup: (
+      input?: PersonalAgentProfileInput,
+    ) => Effect.Effect<PersonalAgentSoulDocument, PersonalAgentHubError>;
+    readonly getMemory: (
+      input?: PersonalAgentProfileInput,
+    ) => Effect.Effect<PersonalAgentMemorySnapshot, PersonalAgentHubError>;
     readonly saveMemoryDocument: (
       input: PersonalAgentSaveMemoryInput,
     ) => Effect.Effect<PersonalAgentMemorySnapshot, PersonalAgentHubError>;
@@ -331,6 +340,59 @@ function toIoError(detail: string, cause: unknown): PersonalAgentHubError {
     : new PersonalAgentHubError({ code: "io", detail, cause });
 }
 
+const DISTILL_JSON_INSTRUCTIONS = [
+  "Extract durable long-term facts and user preferences from the conversation transcript.",
+  'Return strictly valid JSON matching: {"candidates":[{"scope":"user"|"memory","content":"concise single sentence"}]}.',
+  'Use scope "user" for personal preferences, habits, identity, or communication style.',
+  'Use scope "memory" for durable project, environment, architecture, or configuration facts.',
+  "Skip ephemeral requests, questions, and duplicates already listed.",
+  `Return at most ${MAX_DISTILL_CANDIDATES} candidates. Output JSON only.`,
+].join("\n");
+
+const DistillLlmPayloadSchema = Schema.Struct({
+  candidates: Schema.Array(
+    Schema.Struct({
+      scope: Schema.Literals(["user", "memory"]),
+      content: Schema.String,
+    }),
+  ),
+});
+
+const decodeDistillLlmPayload = Schema.decodeUnknownOption(DistillLlmPayloadSchema);
+
+function parseLlmDistillCandidates(
+  rawText: unknown,
+  existingKeys: Set<string>,
+): ReadonlyArray<PersonalAgentDistillCandidate> | null {
+  if (typeof rawText !== "string") return null;
+  let cleaned = rawText.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(cleaned);
+  if (fenced?.[1]) {
+    cleaned = fenced[1].trim();
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+  const decoded = decodeDistillLlmPayload(parsed);
+  if (Option.isNone(decoded)) return null;
+
+  const seenKeys = new Set(existingKeys);
+  const candidates: PersonalAgentDistillCandidate[] = [];
+  for (const item of decoded.value.candidates) {
+    if (candidates.length >= MAX_DISTILL_CANDIDATES) break;
+    const content = truncateCandidate(cleanDistillSentence(item.content));
+    if (content.length === 0) continue;
+    const key = normalizeMemoryComparisonKey(content);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    candidates.push({ scope: item.scope, content });
+  }
+  return candidates;
+}
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettingsService.ServerSettingsService;
@@ -338,6 +400,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const directPush = yield* DirectPushService.DirectPushService;
   const phoneDevices = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
+  const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
   const fileSystem = yield* FileSystem.FileSystem;
   const pathApi = yield* Path.Path;
   const homeDir = yield* HostProcess.HomeDirectory;
@@ -359,13 +422,19 @@ const make = Effect.gen(function* () {
 
   const resolveAdapterPaths = Effect.fn("PersonalAgentHubService.resolveAdapterPaths")(function* (
     settings: ServerSettings,
-  ): Effect.fn.Return<AdapterPaths, PersonalAgentHubError> {
-    const rawHermesHome = env.HERMES_HOME?.trim();
-    const hermesHomeCandidate = rawHermesHome
-      ? pathApi.resolve(expandPersonalPath(rawHermesHome, homeDir))
-      : pathApi.join(homeDir, ".hermes");
+    profileId?: string,
+  ): Effect.fn.Return<
+    AdapterPaths & { readonly normalizedProfileId: string | undefined },
+    PersonalAgentHubError
+  > {
+    const resolved = yield* resolveProfileHermesHome({
+      profileId,
+      homeDir,
+      env,
+      pathApi,
+    });
     const hermesDirExists = yield* fileSystem
-      .exists(hermesHomeCandidate)
+      .exists(resolved.primaryHermesHome)
       .pipe(Effect.orElseSucceed(() => false));
     const savedId = settings.personalAgent.providerInstanceId;
     const isSavedHermes =
@@ -375,15 +444,16 @@ const make = Effect.gen(function* () {
 
     const adapterKind = isHermes ? "hermes" : "builtin";
     const baseDir = isHermes
-      ? hermesHomeCandidate
+      ? resolved.hermesHome
       : pathApi.join(config.stateDir, "personal-agent");
     const backupDir = pathApi.join(baseDir, ".curator_backups");
     const memoriesDir = pathApi.join(baseDir, "memories");
 
     return {
+      normalizedProfileId: resolved.normalizedProfileId,
       capabilities: {
         adapterKind,
-        hermesHome: isHermes ? hermesHomeCandidate : null,
+        hermesHome: isHermes ? resolved.hermesHome : null,
         supportsSoul: true,
         supportsMemory: true,
         supportsSkills: isHermes,
@@ -398,7 +468,7 @@ const make = Effect.gen(function* () {
       memoryBackupPath: pathApi.join(backupDir, "MEMORY.md.bak"),
       userPath: pathApi.join(memoriesDir, "USER.md"),
       userBackupPath: pathApi.join(backupDir, "USER.md.bak"),
-      configYamlPath: isHermes ? pathApi.join(hermesHomeCandidate, "config.yaml") : null,
+      configYamlPath: isHermes ? pathApi.join(resolved.hermesHome, "config.yaml") : null,
     };
   });
 
@@ -665,9 +735,9 @@ const make = Effect.gen(function* () {
 
   const getSoul: PersonalAgentHubService["Service"]["getSoul"] = Effect.fn(
     "PersonalAgentHubService.getSoul",
-  )(function* () {
+  )(function* (input) {
     const settings = yield* readSettings;
-    const paths = yield* resolveAdapterPaths(settings);
+    const paths = yield* resolveAdapterPaths(settings, input?.profileId);
     return yield* readSoulDocument(paths);
   });
 
@@ -675,7 +745,7 @@ const make = Effect.gen(function* () {
     "PersonalAgentHubService.saveSoul",
   )(function* (input) {
     const settings = yield* readSettings;
-    const paths = yield* resolveAdapterPaths(settings);
+    const paths = yield* resolveAdapterPaths(settings, input.profileId);
     return yield* documentLock.withPermits(1)(
       Effect.gen(function* () {
         yield* writeDocumentWithBackup({
@@ -691,9 +761,9 @@ const make = Effect.gen(function* () {
 
   const restoreSoulBackup: PersonalAgentHubService["Service"]["restoreSoulBackup"] = Effect.fn(
     "PersonalAgentHubService.restoreSoulBackup",
-  )(function* () {
+  )(function* (input) {
     const settings = yield* readSettings;
-    const paths = yield* resolveAdapterPaths(settings);
+    const paths = yield* resolveAdapterPaths(settings, input?.profileId);
     return yield* documentLock.withPermits(1)(
       Effect.gen(function* () {
         const backup = yield* readFileWithEtag(paths.soulBackupPath);
@@ -715,9 +785,9 @@ const make = Effect.gen(function* () {
 
   const getMemory: PersonalAgentHubService["Service"]["getMemory"] = Effect.fn(
     "PersonalAgentHubService.getMemory",
-  )(function* () {
+  )(function* (input) {
     const settings = yield* readSettings;
-    const paths = yield* resolveAdapterPaths(settings);
+    const paths = yield* resolveAdapterPaths(settings, input?.profileId);
     return yield* readMemorySnapshot(paths);
   });
 
@@ -725,7 +795,7 @@ const make = Effect.gen(function* () {
     "PersonalAgentHubService.saveMemoryDocument",
   )(function* (input) {
     const settings = yield* readSettings;
-    const paths = yield* resolveAdapterPaths(settings);
+    const paths = yield* resolveAdapterPaths(settings, input.profileId);
     const { targetPath, backupPath } = scopeTargetPaths(paths, input.scope);
     return yield* documentLock.withPermits(1)(
       Effect.gen(function* () {
@@ -744,7 +814,7 @@ const make = Effect.gen(function* () {
     "PersonalAgentHubService.upsertMemoryEntry",
   )(function* (input) {
     const settings = yield* readSettings;
-    const paths = yield* resolveAdapterPaths(settings);
+    const paths = yield* resolveAdapterPaths(settings, input.profileId);
     const { targetPath, backupPath } = scopeTargetPaths(paths, input.scope);
     return yield* documentLock.withPermits(1)(
       Effect.gen(function* () {
@@ -782,7 +852,7 @@ const make = Effect.gen(function* () {
     "PersonalAgentHubService.deleteMemoryEntry",
   )(function* (input) {
     const settings = yield* readSettings;
-    const paths = yield* resolveAdapterPaths(settings);
+    const paths = yield* resolveAdapterPaths(settings, input.profileId);
     const { targetPath, backupPath } = scopeTargetPaths(paths, input.scope);
     return yield* documentLock.withPermits(1)(
       Effect.gen(function* () {
@@ -816,7 +886,7 @@ const make = Effect.gen(function* () {
   const distillThreadToMemory: PersonalAgentHubService["Service"]["distillThreadToMemory"] =
     Effect.fn("PersonalAgentHubService.distillThreadToMemory")(function* (input) {
       const settings = yield* readSettings;
-      const paths = yield* resolveAdapterPaths(settings);
+      const paths = yield* resolveAdapterPaths(settings, input.profileId);
       const snapshotOpt = yield* threads.getThreadSnapshot(input.threadId).pipe(Effect.option);
       if (Option.isNone(snapshotOpt) || snapshotOpt.value.projection.thread.deletedAt !== null) {
         return yield* new PersonalAgentHubError({
@@ -866,14 +936,56 @@ const make = Effect.gen(function* () {
         ),
         ...memorySnapshot.user.entries.map((entry) => normalizeMemoryComparisonKey(entry.content)),
       ]);
-      const candidates = extractDistillCandidates(
-        snapshotOpt.value.projection.messages.map((message) => ({
-          role: message.role,
-          text: message.text,
-          isCompaction: isCompactionCommandMessage(message),
-        })),
-        existingKeys,
-      );
+      const normalizedMessages = snapshotOpt.value.projection.messages.map((message) => ({
+        role: message.role,
+        text: message.text,
+        isCompaction: isCompactionCommandMessage(message),
+      }));
+
+      const gatewayStatus = yield* bridge.getStatus();
+      const recentForLlm = normalizedMessages
+        .filter((message) => message.role !== "system" && !message.isCompaction)
+        .slice(-MAX_DISTILL_MESSAGES);
+
+      if (gatewayStatus === "connected" && recentForLlm.length > 0) {
+        const existingLines = [
+          ...memorySnapshot.memory.entries.map((entry) => `- [memory] ${entry.content}`),
+          ...memorySnapshot.user.entries.map((entry) => `- [user] ${entry.content}`),
+        ];
+        const transcript = [
+          ...(existingLines.length > 0
+            ? ["Existing entries (do not duplicate):", ...existingLines, ""]
+            : []),
+          "Transcript:",
+          ...recentForLlm.map((message) => `[${message.role}]: ${message.text}`),
+        ].join("\n");
+
+        const llmResponse = yield* bridge
+          .wsRpc<{ readonly text?: unknown }>("llm.oneshot", {
+            ...(paths.normalizedProfileId !== undefined
+              ? { profile: paths.normalizedProfileId }
+              : {}),
+            instructions: DISTILL_JSON_INSTRUCTIONS,
+            input: transcript,
+            task: "memory_distill",
+            temperature: 0.1,
+            max_tokens: 1024,
+          })
+          .pipe(Effect.option);
+
+        if (Option.isSome(llmResponse)) {
+          const parsed = parseLlmDistillCandidates(llmResponse.value?.text, existingKeys);
+          if (parsed !== null) {
+            return {
+              candidates: parsed,
+              appliedCount: 0,
+              snapshot: memorySnapshot,
+            };
+          }
+        }
+      }
+
+      const candidates = extractDistillCandidates(normalizedMessages, existingKeys);
       return {
         candidates,
         appliedCount: 0,

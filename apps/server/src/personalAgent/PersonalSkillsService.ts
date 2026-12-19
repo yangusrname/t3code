@@ -1,4 +1,5 @@
 import {
+  type PersonalAgentProfileInput,
   PersonalAgentHubError,
   type PersonalSkillDetail,
   type PersonalSkillGetInput,
@@ -38,7 +39,8 @@ import * as Yaml from "yaml";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
-import { expandPersonalPath } from "./personalPathPolicy.ts";
+import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
+import { expandPersonalPath, resolveProfileHermesHome } from "./personalPathPolicy.ts";
 
 const MAX_SCAN_DEPTH = 3;
 const DEFAULT_HUB_SEARCH_LIMIT = 20;
@@ -376,7 +378,9 @@ interface DiscoveredSkill {
 export class PersonalSkillsService extends Context.Service<
   PersonalSkillsService,
   {
-    readonly listSkills: () => Effect.Effect<PersonalSkillsListResult, PersonalAgentHubError>;
+    readonly listSkills: (
+      input?: PersonalAgentProfileInput,
+    ) => Effect.Effect<PersonalSkillsListResult, PersonalAgentHubError>;
     readonly getSkill: (
       input: PersonalSkillGetInput,
     ) => Effect.Effect<PersonalSkillDetail, PersonalAgentHubError>;
@@ -408,6 +412,7 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettingsService.ServerSettingsService;
   const projects = yield* ProjectService.ProjectService;
   const processRunner = yield* ProcessRunner.ProcessRunner;
+  const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
   const fileSystem = yield* FileSystem.FileSystem;
   const pathApi = yield* Path.Path;
   const homeDir = yield* HostProcess.HomeDirectory;
@@ -416,14 +421,50 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const mutationLock = Semaphore.makeUnsafe(1);
 
-  const resolveHermesHome = (): string => {
-    const rawHermesHome = env.HERMES_HOME?.trim();
-    return rawHermesHome
-      ? pathApi.resolve(expandPersonalPath(rawHermesHome, homeDir))
-      : pathApi.join(homeDir, ".hermes");
-  };
+  const resolveHermesProfile = (profileId?: string) =>
+    resolveProfileHermesHome({ profileId, homeDir, env, pathApi });
 
-  const resolveHermesSkillsDir = (): string => pathApi.join(resolveHermesHome(), "skills");
+  const resolveHermesSkillsDir = (hermesHome: string): string => pathApi.join(hermesHome, "skills");
+
+  const profileQuerySuffix = (normalizedProfileId: string | undefined): string =>
+    normalizedProfileId !== undefined ? `?profile=${encodeURIComponent(normalizedProfileId)}` : "";
+
+  const reloadGatewaySessionsForProfile = Effect.fn(
+    "PersonalSkillsService.reloadGatewaySessionsForProfile",
+  )(function* (normalizedProfileId: string | undefined) {
+    const listed = yield* bridge
+      .wsRpc<unknown>("session.list", {
+        ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
+        limit: 20,
+      })
+      .pipe(Effect.option);
+    if (Option.isNone(listed)) return;
+
+    const raw = listed.value;
+    const rows = Array.isArray(raw)
+      ? raw
+      : raw !== null && typeof raw === "object"
+        ? Array.isArray((raw as Record<string, unknown>).sessions)
+          ? ((raw as Record<string, unknown>).sessions as ReadonlyArray<unknown>)
+          : Array.isArray((raw as Record<string, unknown>).items)
+            ? ((raw as Record<string, unknown>).items as ReadonlyArray<unknown>)
+            : []
+        : [];
+
+    for (const row of rows) {
+      if (row === null || typeof row !== "object" || Array.isArray(row)) continue;
+      const record = row as Record<string, unknown>;
+      const sessionIdRaw = record.id ?? record.session_id ?? record.resolved_id;
+      const sessionId = typeof sessionIdRaw === "string" ? sessionIdRaw.trim() : "";
+      if (!sessionId) continue;
+      yield* bridge
+        .wsRpc("skills.reload", {
+          session_id: sessionId,
+          ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
+        })
+        .pipe(Effect.ignore);
+    }
+  });
 
   const resolveHermesBinary = Effect.fnUntraced(function* () {
     const ext = platform === "win32" ? ".exe" : "";
@@ -608,11 +649,14 @@ const make = Effect.gen(function* () {
     return found;
   });
 
-  const scanAllSkills = Effect.fn("PersonalSkillsService.scanAllSkills")(function* () {
+  const scanAllSkills = Effect.fn("PersonalSkillsService.scanAllSkills")(function* (
+    profileId?: string,
+  ) {
+    const resolvedProfile = yield* resolveHermesProfile(profileId);
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError((cause) => toIoError("Failed to read server settings.", cause)),
     );
-    const hermesSkillsDir = resolveHermesSkillsDir();
+    const hermesSkillsDir = resolveHermesSkillsDir(resolvedProfile.hermesHome);
     const userSkillsDir = pathApi.join(homeDir, ".agents", "skills");
     const workspaceRoot = yield* resolveWorkspaceRoot(settings);
     const resolvedHome = pathApi.resolve(homeDir);
@@ -639,18 +683,55 @@ const make = Effect.gen(function* () {
       }),
     );
 
-    const skills = scanned.flat();
+    let skills = scanned.flat();
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus === "connected") {
+      // Keep profileId off httpJson options so session-ticket mints with the primary profile.
+      const remoteOpt = yield* bridge
+        .httpJson<unknown>({
+          method: "GET",
+          path: `/api/skills${profileQuerySuffix(resolvedProfile.normalizedProfileId)}`,
+        })
+        .pipe(Effect.option);
+      if (Option.isSome(remoteOpt) && Array.isArray(remoteOpt.value)) {
+        const remoteByName = new Map<string, { enabled?: boolean; locked?: boolean }>();
+        for (const entry of remoteOpt.value) {
+          if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+          const record = entry as Record<string, unknown>;
+          const name = typeof record.name === "string" ? record.name.trim() : "";
+          if (!name) continue;
+          remoteByName.set(name, {
+            ...(typeof record.enabled === "boolean" ? { enabled: record.enabled } : {}),
+            ...(typeof record.locked === "boolean" ? { locked: record.locked } : {}),
+          });
+        }
+        skills = skills.map((entry) => {
+          if (entry.summary.source !== "hermes") return entry;
+          const remote = remoteByName.get(entry.summary.name);
+          if (!remote) return entry;
+          return {
+            ...entry,
+            summary: {
+              ...entry.summary,
+              ...(remote.enabled !== undefined ? { enabled: remote.enabled } : {}),
+              ...(remote.locked !== undefined ? { locked: remote.locked } : {}),
+            },
+          };
+        });
+      }
+    }
+
     skills.sort(
       (left, right) =>
         left.summary.source.localeCompare(right.summary.source) ||
         left.summary.category.localeCompare(right.summary.category) ||
         left.summary.name.localeCompare(right.summary.name),
     );
-    return { settings, hermesSkillsDir, skills };
+    return { settings, hermesSkillsDir, resolvedProfile, skills };
   });
 
-  const findSkillById = Effect.fnUntraced(function* (id: string) {
-    const state = yield* scanAllSkills();
+  const findSkillById = Effect.fnUntraced(function* (id: string, profileId?: string) {
+    const state = yield* scanAllSkills(profileId);
     const found = state.skills.find((entry) => entry.summary.id === id);
     if (!found) {
       return yield* new PersonalAgentHubError({
@@ -673,22 +754,22 @@ const make = Effect.gen(function* () {
 
   const listSkills: PersonalSkillsService["Service"]["listSkills"] = Effect.fn(
     "PersonalSkillsService.listSkills",
-  )(function* () {
-    const { skills } = yield* scanAllSkills();
+  )(function* (input) {
+    const { skills } = yield* scanAllSkills(input?.profileId);
     return { skills: skills.map((entry) => entry.summary) };
   });
 
   const getSkill: PersonalSkillsService["Service"]["getSkill"] = Effect.fn(
     "PersonalSkillsService.getSkill",
   )(function* (input) {
-    const { found } = yield* findSkillById(input.id);
+    const { found } = yield* findSkillById(input.id, input.profileId);
     return yield* buildSkillDetail(found.summary);
   });
 
   const toggleSkill: PersonalSkillsService["Service"]["toggleSkill"] = Effect.fn(
     "PersonalSkillsService.toggleSkill",
   )(function* (input) {
-    const { settings, found } = yield* findSkillById(input.id);
+    const { settings, found, resolvedProfile } = yield* findSkillById(input.id, input.profileId);
     const skillName = found.summary.name;
     const lower = skillName.toLowerCase();
     const nextDisabled = input.enabled
@@ -701,7 +782,26 @@ const make = Effect.gen(function* () {
       .updateSettings({ disabledSkills: nextDisabled })
       .pipe(Effect.mapError((cause) => toIoError("Failed to update disabled skills.", cause)));
 
-    return yield* listSkills();
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus === "connected") {
+      const normalizedProfileId = resolvedProfile.normalizedProfileId;
+      // Keep profileId off httpJson options so session-ticket mints with the primary profile.
+      yield* bridge
+        .httpJson({
+          method: "PUT",
+          path: `/api/skills/toggle${profileQuerySuffix(normalizedProfileId)}`,
+          body: {
+            name: skillName,
+            enabled: input.enabled,
+            ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
+          },
+        })
+        .pipe(Effect.andThen(reloadGatewaySessionsForProfile(normalizedProfileId)), Effect.ignore);
+    }
+
+    return yield* listSkills(
+      input.profileId !== undefined ? { profileId: input.profileId } : undefined,
+    );
   });
 
   const saveSkill: PersonalSkillsService["Service"]["saveSkill"] = Effect.fn(
@@ -709,7 +809,7 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     return yield* mutationLock.withPermits(1)(
       Effect.gen(function* () {
-        const { found } = yield* findSkillById(input.id);
+        const { found } = yield* findSkillById(input.id, input.profileId);
         if (found.summary.locked) {
           return yield* new PersonalAgentHubError({
             code: "forbidden_path",
@@ -733,7 +833,7 @@ const make = Effect.gen(function* () {
             toIoError(`Failed to save skill '${found.summary.name}'.`, cause),
           ),
         );
-        const refreshed = yield* findSkillById(input.id);
+        const refreshed = yield* findSkillById(input.id, input.profileId);
         return yield* buildSkillDetail(refreshed.found.summary);
       }),
     );
@@ -744,7 +844,7 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     return yield* mutationLock.withPermits(1)(
       Effect.gen(function* () {
-        const { hermesSkillsDir, found } = yield* findSkillById(input.id);
+        const { hermesSkillsDir, found } = yield* findSkillById(input.id, input.profileId);
         const locksPath = pathApi.join(hermesSkillsDir, ".locks");
         const usagePath = pathApi.join(hermesSkillsDir, ".usage.json");
 
@@ -805,7 +905,7 @@ const make = Effect.gen(function* () {
           Effect.mapError((cause) => toIoError("Failed to persist skill lock state.", cause)),
         );
 
-        const refreshed = yield* findSkillById(input.id);
+        const refreshed = yield* findSkillById(input.id, input.profileId);
         return yield* buildSkillDetail(refreshed.found.summary);
       }),
     );
@@ -814,6 +914,7 @@ const make = Effect.gen(function* () {
   const searchSkillHub: PersonalSkillsService["Service"]["searchSkillHub"] = Effect.fn(
     "PersonalSkillsService.searchSkillHub",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
     const hermesBin = yield* resolveHermesBinary();
     const limit =
       input.limit !== undefined
@@ -828,7 +929,7 @@ const make = Effect.gen(function* () {
         timeoutBehavior: "timedOutResult",
         env: {
           ...env,
-          HERMES_HOME: resolveHermesHome(),
+          HERMES_HOME: resolvedProfile.hermesHome,
         },
       })
       .pipe(Effect.mapError((cause) => toIoError("Failed to run 'hermes skills search'.", cause)));
@@ -856,6 +957,7 @@ const make = Effect.gen(function* () {
   const scanSkillHub: PersonalSkillsService["Service"]["scanSkillHub"] = Effect.fn(
     "PersonalSkillsService.scanSkillHub",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
     const hermesBin = yield* resolveHermesBinary();
     const result = yield* processRunner
       .run({
@@ -866,7 +968,7 @@ const make = Effect.gen(function* () {
         timeoutBehavior: "timedOutResult",
         env: {
           ...env,
-          HERMES_HOME: resolveHermesHome(),
+          HERMES_HOME: resolvedProfile.hermesHome,
         },
       })
       .pipe(Effect.mapError((cause) => toIoError("Failed to run 'hermes skills inspect'.", cause)));
@@ -899,6 +1001,7 @@ const make = Effect.gen(function* () {
   const installSkillHub: PersonalSkillsService["Service"]["installSkillHub"] = Effect.fn(
     "PersonalSkillsService.installSkillHub",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
     const hermesBin = yield* resolveHermesBinary();
     return yield* mutationLock.withPermits(1)(
       Effect.gen(function* () {
@@ -921,7 +1024,7 @@ const make = Effect.gen(function* () {
             timeoutBehavior: "timedOutResult",
             env: {
               ...env,
-              HERMES_HOME: resolveHermesHome(),
+              HERMES_HOME: resolvedProfile.hermesHome,
             },
           })
           .pipe(
@@ -954,6 +1057,7 @@ const make = Effect.gen(function* () {
   const uninstallSkill: PersonalSkillsService["Service"]["uninstallSkill"] = Effect.fn(
     "PersonalSkillsService.uninstallSkill",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
     const hermesBin = yield* resolveHermesBinary();
     return yield* mutationLock.withPermits(1)(
       Effect.gen(function* () {
@@ -966,7 +1070,7 @@ const make = Effect.gen(function* () {
             timeoutBehavior: "timedOutResult",
             env: {
               ...env,
-              HERMES_HOME: resolveHermesHome(),
+              HERMES_HOME: resolvedProfile.hermesHome,
             },
           })
           .pipe(

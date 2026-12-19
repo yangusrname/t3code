@@ -4388,11 +4388,11 @@ const layerWsRpc = (
           [WS_METHODS.personalAgentGetHubOverview]: (_input) => personalAgentHub.getHubOverview(),
           [WS_METHODS.personalAgentUpdateSettings]: (input) =>
             personalAgentHub.updateSettings(input.patch),
-          [WS_METHODS.personalAgentGetSoul]: (_input) => personalAgentHub.getSoul(),
+          [WS_METHODS.personalAgentGetSoul]: (input) => personalAgentHub.getSoul(input),
           [WS_METHODS.personalAgentSaveSoul]: (input) => personalAgentHub.saveSoul(input),
-          [WS_METHODS.personalAgentRestoreSoulBackup]: (_input) =>
-            personalAgentHub.restoreSoulBackup(),
-          [WS_METHODS.personalAgentGetMemory]: (_input) => personalAgentHub.getMemory(),
+          [WS_METHODS.personalAgentRestoreSoulBackup]: (input) =>
+            personalAgentHub.restoreSoulBackup(input),
+          [WS_METHODS.personalAgentGetMemory]: (input) => personalAgentHub.getMemory(input),
           [WS_METHODS.personalAgentSaveMemoryDocument]: (input) =>
             personalAgentHub.saveMemoryDocument(input),
           [WS_METHODS.personalAgentUpsertMemoryEntry]: (input) =>
@@ -4404,13 +4404,13 @@ const layerWsRpc = (
           [WS_METHODS.personalAgentListFiles]: (input) => personalAgentHub.listFiles(input),
           [WS_METHODS.personalAgentListThreadDeliverables]: (input) =>
             personalAgentHub.listThreadDeliverables(input),
-          [WS_METHODS.personalAgentListSkills]: (_input) => personalSkills.listSkills(),
+          [WS_METHODS.personalAgentListSkills]: (input) => personalSkills.listSkills(input),
           [WS_METHODS.personalAgentGetSkill]: (input) => personalSkills.getSkill(input),
           [WS_METHODS.personalAgentToggleSkill]: (input) => personalSkills.toggleSkill(input),
           [WS_METHODS.personalAgentSaveSkill]: (input) => personalSkills.saveSkill(input),
           [WS_METHODS.personalAgentSetSkillLock]: (input) => personalSkills.setSkillLock(input),
-          [WS_METHODS.personalAgentListAutomations]: (_input) =>
-            personalAutomations.listAutomations(),
+          [WS_METHODS.personalAgentListAutomations]: (input) =>
+            personalAutomations.listAutomations(input),
           [WS_METHODS.personalAgentUpsertHermesCron]: (input) =>
             personalAutomations.upsertHermesCron(input),
           [WS_METHODS.personalAgentToggleHermesCron]: (input) =>
@@ -4419,6 +4419,11 @@ const layerWsRpc = (
             personalAutomations.runHermesCronNow(input),
           [WS_METHODS.personalAgentDeleteHermesCron]: (input) =>
             personalAutomations.deleteHermesCron(input),
+          [WS_METHODS.personalAgentListInbox]: (input) => personalAutomations.listInbox(input),
+          [WS_METHODS.personalAgentMarkInboxRead]: (input) =>
+            personalAutomations.markInboxRead(input),
+          [WS_METHODS.personalAgentContinueInboxItem]: (input) =>
+            personalAutomations.continueInboxItem(input),
           [WS_METHODS.personalAgentListBriefings]: (_input) => personalAutomations.listBriefings(),
           [WS_METHODS.personalAgentGetHostTasks]: (_input) => hostTasksInspector.getSnapshot(),
           [WS_METHODS.personalAgentSearchSkillHub]: (input) => personalSkills.searchSkillHub(input),

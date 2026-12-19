@@ -164,6 +164,7 @@ import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";
+import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as VendorCliInstallation from "./provider/VendorCliInstallation.ts";
@@ -984,9 +985,8 @@ const layerRuntimeDependenciesBase = layerRuntimeCoreDependencies.pipe(
 
 const layerHermesGatewayBridge = HermesGatewayBridge.layer;
 const layerRuntimeDependencies = Layer.mergeAll(
-  PersonalAgentHubService.layer,
-  PersonalSkillsService.layer,
-  PersonalAutomationsService.layer,
+  PersonalAgentHubService.layer.pipe(Layer.provide(layerHermesGatewayBridge)),
+  PersonalSkillsService.layer.pipe(Layer.provide(layerHermesGatewayBridge)),
   HostTasksInspector.layer,
   layerHermesGatewayBridge,
   HermesProfilesAndRoomsService.layer.pipe(Layer.provide(layerHermesGatewayBridge)),
@@ -1492,6 +1492,10 @@ const layerMakeServer = Layer.unwrap(
 
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
+      // Provide PersonalAutomationsService at server lifetime after layerRuntimeServices so AcpRegistrySessions can resolve ServerRuntimeStartup.
+      Layer.provide(
+        PersonalAutomationsService.layer.pipe(Layer.provide(AcpRegistrySessions.layer)),
+      ),
       Layer.provideMerge(layerRuntimeServices),
       // Serve and session recovery can shut down together while the HTTP listener still owns its port.
       Layer.merge(layerTailscaleServe),

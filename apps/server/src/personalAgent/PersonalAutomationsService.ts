@@ -1,9 +1,11 @@
 import {
   CommandId,
   hasEnabledHermesProvider,
+  type HermesGatewayError,
   isCompactionCommandMessage,
   isHermesProviderInstance,
   MessageId,
+  type PersonalAgentProfileInput,
   type PersonalAutomationItem,
   type PersonalAutomationsListResult,
   PersonalAgentHubError,
@@ -13,6 +15,14 @@ import {
   type PersonalHermesCronRunResult,
   type PersonalHermesCronToggleInput,
   type PersonalHermesCronUpsertInput,
+  type PersonalInboxContinueInput,
+  type PersonalInboxContinueResult,
+  type PersonalInboxItem,
+  type PersonalInboxListInput,
+  type PersonalInboxListResult,
+  type PersonalInboxMarkReadInput,
+  type PersonalInboxMarkReadResult,
+  ProviderInstanceId,
   type ScheduledTask,
   type ServerSettings,
   ThreadId,
@@ -32,9 +42,12 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
+import * as DirectPushService from "../push/DirectPushService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
-import { expandPersonalPath } from "./personalPathPolicy.ts";
+import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
+import { normalizeHermesProfileId, resolveProfileHermesHome } from "./personalPathPolicy.ts";
 
 const MAX_BRIEFING_THREADS = 20;
 const MAX_PERSONAL_BRIEFINGS_PER_THREAD = 10;
@@ -237,13 +250,88 @@ function countProjectionDeliverables(projection: {
   return seenAttachments.size + seenPaths.size;
 }
 
+const MAX_SEEN_INBOX_IDS = 500;
+
+function isGatewayUnavailableError(error: HermesGatewayError): boolean {
+  return (
+    error.code === "offline" ||
+    error.detail.includes("4001") ||
+    error.detail.includes("runtime_draining")
+  );
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function extractCronJobRows(raw: unknown): ReadonlyArray<RawHermesJobRecord> {
+  const list = Array.isArray(raw)
+    ? raw
+    : asRecord(raw)?.jobs !== undefined && Array.isArray(asRecord(raw)?.jobs)
+      ? (asRecord(raw)!.jobs as ReadonlyArray<unknown>)
+      : [];
+  return list.filter((entry): entry is RawHermesJobRecord => asRecord(entry) !== null);
+}
+
+function normalizeInboxItem(raw: unknown): PersonalInboxItem | null {
+  const row = asRecord(raw);
+  if (!row) return null;
+  const sessionId = typeof row.session_id === "string" ? row.session_id.trim() : "";
+  if (!sessionId) return null;
+  const jobId = typeof row.job_id === "string" ? row.job_id : "";
+  const jobName =
+    typeof row.job_name === "string" && row.job_name.trim().length > 0 ? row.job_name : jobId;
+  const deliveredAt =
+    typeof row.delivered_at === "number" && Number.isFinite(row.delivered_at)
+      ? row.delivered_at
+      : 0;
+  const preview = typeof row.preview === "string" ? row.preview : "";
+  return {
+    sessionId,
+    jobId,
+    jobName,
+    deliveredAt,
+    preview,
+    unread: row.unread === true,
+    running: row.running === true,
+  };
+}
+
+function resolveProfileQuery(
+  normalizedProfileId: string | undefined,
+  options?: { readonly includeDefault?: boolean },
+): string {
+  if (normalizedProfileId !== undefined) {
+    return `?profile=${encodeURIComponent(normalizedProfileId)}`;
+  }
+  return options?.includeDefault ? "?profile=default" : "";
+}
+
+function selectInstanceIdForProfile(
+  settings: ServerSettings,
+  normalizedProfileId: string | undefined,
+): ProviderInstanceId {
+  if (normalizedProfileId !== undefined) {
+    const profileInstanceId = ProviderInstanceId.make(`acp-hermes-${normalizedProfileId}`);
+    if (isHermesProviderInstance(settings.providerInstances[profileInstanceId])) {
+      return profileInstanceId;
+    }
+  }
+  const configured = settings.personalAgent.providerInstanceId;
+  if (configured !== null && isHermesProviderInstance(settings.providerInstances[configured])) {
+    return configured;
+  }
+  return ProviderInstanceId.make("acp-hermes");
+}
+
 export class PersonalAutomationsService extends Context.Service<
   PersonalAutomationsService,
   {
-    readonly listAutomations: () => Effect.Effect<
-      PersonalAutomationsListResult,
-      PersonalAgentHubError
-    >;
+    readonly listAutomations: (
+      input?: PersonalAgentProfileInput,
+    ) => Effect.Effect<PersonalAutomationsListResult, PersonalAgentHubError>;
     readonly upsertHermesCron: (
       input: PersonalHermesCronUpsertInput,
     ) => Effect.Effect<PersonalAutomationsListResult, PersonalAgentHubError>;
@@ -256,6 +344,15 @@ export class PersonalAutomationsService extends Context.Service<
     readonly deleteHermesCron: (
       input: PersonalHermesCronIdInput,
     ) => Effect.Effect<PersonalAutomationsListResult, PersonalAgentHubError>;
+    readonly listInbox: (
+      input?: PersonalInboxListInput,
+    ) => Effect.Effect<PersonalInboxListResult, PersonalAgentHubError>;
+    readonly markInboxRead: (
+      input: PersonalInboxMarkReadInput,
+    ) => Effect.Effect<PersonalInboxMarkReadResult, PersonalAgentHubError>;
+    readonly continueInboxItem: (
+      input: PersonalInboxContinueInput,
+    ) => Effect.Effect<PersonalInboxContinueResult, PersonalAgentHubError>;
     readonly listBriefings: () => Effect.Effect<PersonalBriefingsListResult, PersonalAgentHubError>;
   }
 >()("t3/personalAgent/PersonalAutomationsService") {}
@@ -265,6 +362,9 @@ const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const processRunner = yield* ProcessRunner.ProcessRunner;
+  const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+  const acpSessions = yield* AcpRegistrySessions.AcpRegistrySessions;
+  const directPush = yield* DirectPushService.DirectPushService;
   const fileSystem = yield* FileSystem.FileSystem;
   const pathApi = yield* Path.Path;
   const homeDir = yield* HostProcess.HomeDirectory;
@@ -272,19 +372,17 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const random = yield* SecureRandom.SecureRandom;
   const jobsLock = Semaphore.makeUnsafe(1);
+  const seenUnreadInboxIds = new Set<string>();
 
-  const resolveHermesHome = (): string => {
-    const raw = env.HERMES_HOME?.trim();
-    return raw
-      ? pathApi.resolve(expandPersonalPath(raw, homeDir))
-      : pathApi.join(homeDir, ".hermes");
-  };
+  const resolveHermesProfile = (profileId?: string) =>
+    resolveProfileHermesHome({ profileId, homeDir, env, pathApi });
 
-  const resolveJobsFilePath = (): string => pathApi.join(resolveHermesHome(), "cron", "jobs.json");
+  const resolveJobsFilePath = (hermesHome: string): string =>
+    pathApi.join(hermesHome, "cron", "jobs.json");
 
   const readJobsFileUnlocked = Effect.fn("PersonalAutomationsService.readJobsFileUnlocked")(
-    function* (): Effect.fn.Return<RawHermesJobsFile, PersonalAgentHubError> {
-      const jobsPath = resolveJobsFilePath();
+    function* (hermesHome: string): Effect.fn.Return<RawHermesJobsFile, PersonalAgentHubError> {
+      const jobsPath = resolveJobsFilePath(hermesHome);
       const exists = yield* fileSystem.exists(jobsPath).pipe(Effect.orElseSucceed(() => false));
       if (!exists) {
         return { jobs: [], root: {} };
@@ -320,11 +418,12 @@ const make = Effect.gen(function* () {
 
   const writeJobsFileUnlocked = Effect.fn("PersonalAutomationsService.writeJobsFileUnlocked")(
     function* (
+      hermesHome: string,
       root: Record<string, unknown>,
       jobs: ReadonlyArray<RawHermesJobRecord>,
       nowIso: string,
     ): Effect.fn.Return<void, PersonalAgentHubError> {
-      const jobsPath = resolveJobsFilePath();
+      const jobsPath = resolveJobsFilePath(hermesHome);
       yield* fileSystem
         .makeDirectory(pathApi.dirname(jobsPath), { recursive: true })
         .pipe(
@@ -372,9 +471,38 @@ const make = Effect.gen(function* () {
     Effect.mapError((cause) => toIoError("Failed to read server settings.", cause)),
   );
 
-  const buildAutomationsList = Effect.fnUntraced(function* (settings: ServerSettings) {
-    const [{ jobs }, t3List] = yield* Effect.all([
-      jobsLock.withPermits(1)(readJobsFileUnlocked()),
+  const buildAutomationsList = Effect.fnUntraced(function* (
+    settings: ServerSettings,
+    profileId?: string,
+  ) {
+    const resolvedProfile = yield* resolveHermesProfile(profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+
+    const loadHermesJobs = Effect.gen(function* () {
+      if (gatewayStatus === "connected") {
+        // Keep profileId off httpJson options so session-ticket mints with the primary profile.
+        const remote = yield* bridge
+          .httpJson<unknown>({
+            method: "GET",
+            path: `/api/cron/jobs${resolveProfileQuery(resolvedProfile.normalizedProfileId, { includeDefault: true })}`,
+          })
+          .pipe(
+            Effect.map(extractCronJobRows),
+            Effect.catchIf(isGatewayUnavailableError, () =>
+              jobsLock
+                .withPermits(1)(readJobsFileUnlocked(resolvedProfile.hermesHome))
+                .pipe(Effect.map((file) => file.jobs)),
+            ),
+            Effect.mapError((cause) => toIoError("Failed to list Hermes cron jobs.", cause)),
+          );
+        return remote;
+      }
+      const file = yield* jobsLock.withPermits(1)(readJobsFileUnlocked(resolvedProfile.hermesHome));
+      return file.jobs;
+    });
+
+    const [jobs, t3List] = yield* Effect.all([
+      loadHermesJobs,
       scheduledTasks
         .list()
         .pipe(Effect.orElseSucceed(() => ({ tasks: [] as ReadonlyArray<ScheduledTask> }))),
@@ -391,20 +519,60 @@ const make = Effect.gen(function* () {
 
   const listAutomations: PersonalAutomationsService["Service"]["listAutomations"] = Effect.fn(
     "PersonalAutomationsService.listAutomations",
-  )(function* () {
+  )(function* (input) {
     const settings = yield* readSettings;
-    return yield* buildAutomationsList(settings);
+    return yield* buildAutomationsList(settings, input?.profileId);
   });
 
   const upsertHermesCron: PersonalAutomationsService["Service"]["upsertHermesCron"] = Effect.fn(
     "PersonalAutomationsService.upsertHermesCron",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus === "connected") {
+      const query = resolveProfileQuery(resolvedProfile.normalizedProfileId);
+      const handled = yield* (
+        input.id !== undefined
+          ? bridge.httpJson({
+              method: "PUT",
+              path: `/api/cron/jobs/${encodeURIComponent(input.id)}${query}`,
+              body: {
+                updates: {
+                  name: input.name,
+                  schedule: input.schedule,
+                  prompt: input.prompt,
+                  ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+                },
+              },
+            })
+          : bridge.httpJson({
+              method: "POST",
+              path: `/api/cron/jobs${query}`,
+              body: {
+                name: input.name,
+                schedule: input.schedule,
+                prompt: input.prompt,
+                paused: input.enabled === false,
+                deliver: "local",
+              },
+            })
+      ).pipe(
+        Effect.as(true),
+        Effect.catchIf(isGatewayUnavailableError, () => Effect.succeed(false)),
+        Effect.mapError((cause) => toIoError("Failed to save Hermes cron job.", cause)),
+      );
+      if (handled) {
+        const settings = yield* readSettings;
+        return yield* buildAutomationsList(settings, input.profileId);
+      }
+    }
+
     const nowIso = DateTime.formatIso(yield* DateTime.now);
     const generatedId = (yield* random.uuidV4()).replace(/-/g, "").slice(0, 12);
 
     yield* jobsLock.withPermits(1)(
       Effect.gen(function* () {
-        const { jobs, root } = yield* readJobsFileUnlocked();
+        const { jobs, root } = yield* readJobsFileUnlocked(resolvedProfile.hermesHome);
         const existingIndex =
           input.id !== undefined ? jobs.findIndex((job) => job.id === input.id) : -1;
 
@@ -428,7 +596,7 @@ const make = Effect.gen(function* () {
             paused_at: nextEnabled ? null : (existing.paused_at ?? nowIso),
           };
           const nextJobs = jobs.map((job, idx) => (idx === existingIndex ? updated : job));
-          yield* writeJobsFileUnlocked(root, nextJobs, nowIso);
+          yield* writeJobsFileUnlocked(resolvedProfile.hermesHome, root, nextJobs, nowIso);
           return;
         }
 
@@ -450,21 +618,48 @@ const make = Effect.gen(function* () {
           last_status: null,
           deliver: "local",
         };
-        yield* writeJobsFileUnlocked(root, [...jobs, created], nowIso);
+        yield* writeJobsFileUnlocked(resolvedProfile.hermesHome, root, [...jobs, created], nowIso);
       }),
     );
 
     const settings = yield* readSettings;
-    return yield* buildAutomationsList(settings);
+    return yield* buildAutomationsList(settings, input.profileId);
   });
 
   const toggleHermesCron: PersonalAutomationsService["Service"]["toggleHermesCron"] = Effect.fn(
     "PersonalAutomationsService.toggleHermesCron",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus === "connected") {
+      const action = input.enabled ? "resume" : "pause";
+      const handled = yield* bridge
+        .httpJson({
+          method: "POST",
+          path: `/api/cron/jobs/${encodeURIComponent(input.id)}/${action}${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
+        })
+        .pipe(
+          Effect.as(true),
+          Effect.catchIf(isGatewayUnavailableError, () => Effect.succeed(false)),
+          Effect.mapError((cause) =>
+            cause.status === 404
+              ? new PersonalAgentHubError({
+                  code: "not_found",
+                  detail: `Hermes cron job '${input.id}' was not found.`,
+                })
+              : toIoError(`Failed to ${action} Hermes cron job '${input.id}'.`, cause),
+          ),
+        );
+      if (handled) {
+        const settings = yield* readSettings;
+        return yield* buildAutomationsList(settings, input.profileId);
+      }
+    }
+
     const nowIso = DateTime.formatIso(yield* DateTime.now);
     yield* jobsLock.withPermits(1)(
       Effect.gen(function* () {
-        const { jobs, root } = yield* readJobsFileUnlocked();
+        const { jobs, root } = yield* readJobsFileUnlocked(resolvedProfile.hermesHome);
         const index = jobs.findIndex((job) => job.id === input.id);
         if (index < 0) {
           return yield* new PersonalAgentHubError({
@@ -480,21 +675,47 @@ const make = Effect.gen(function* () {
           paused_at: input.enabled ? null : nowIso,
         };
         const nextJobs = jobs.map((job, idx) => (idx === index ? updated : job));
-        yield* writeJobsFileUnlocked(root, nextJobs, nowIso);
+        yield* writeJobsFileUnlocked(resolvedProfile.hermesHome, root, nextJobs, nowIso);
       }),
     );
 
     const settings = yield* readSettings;
-    return yield* buildAutomationsList(settings);
+    return yield* buildAutomationsList(settings, input.profileId);
   });
 
   const deleteHermesCron: PersonalAutomationsService["Service"]["deleteHermesCron"] = Effect.fn(
     "PersonalAutomationsService.deleteHermesCron",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus === "connected") {
+      const handled = yield* bridge
+        .httpJson({
+          method: "DELETE",
+          path: `/api/cron/jobs/${encodeURIComponent(input.id)}${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
+        })
+        .pipe(
+          Effect.as(true),
+          Effect.catchIf(isGatewayUnavailableError, () => Effect.succeed(false)),
+          Effect.mapError((cause) =>
+            cause.status === 404
+              ? new PersonalAgentHubError({
+                  code: "not_found",
+                  detail: `Hermes cron job '${input.id}' was not found.`,
+                })
+              : toIoError(`Failed to delete Hermes cron job '${input.id}'.`, cause),
+          ),
+        );
+      if (handled) {
+        const settings = yield* readSettings;
+        return yield* buildAutomationsList(settings, input.profileId);
+      }
+    }
+
     const nowIso = DateTime.formatIso(yield* DateTime.now);
     yield* jobsLock.withPermits(1)(
       Effect.gen(function* () {
-        const { jobs, root } = yield* readJobsFileUnlocked();
+        const { jobs, root } = yield* readJobsFileUnlocked(resolvedProfile.hermesHome);
         const nextJobs = jobs.filter((job) => job.id !== input.id);
         if (nextJobs.length === jobs.length) {
           return yield* new PersonalAgentHubError({
@@ -502,19 +723,56 @@ const make = Effect.gen(function* () {
             detail: `Hermes cron job '${input.id}' was not found.`,
           });
         }
-        yield* writeJobsFileUnlocked(root, nextJobs, nowIso);
+        yield* writeJobsFileUnlocked(resolvedProfile.hermesHome, root, nextJobs, nowIso);
       }),
     );
 
     const settings = yield* readSettings;
-    return yield* buildAutomationsList(settings);
+    return yield* buildAutomationsList(settings, input.profileId);
   });
 
   const runHermesCronNow: PersonalAutomationsService["Service"]["runHermesCronNow"] = Effect.fn(
     "PersonalAutomationsService.runHermesCronNow",
   )(function* (input) {
+    const resolvedProfile = yield* resolveHermesProfile(input.profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus === "connected") {
+      if (resolvedProfile.normalizedProfileId === undefined) {
+        const requestId = (yield* random.uuidV4()).replace(/-/g, "");
+        const submitted = yield* bridge
+          .wsRpc("cron.submit", {
+            job_id: input.id,
+            request_id: requestId,
+            extra_prompt: null,
+          })
+          .pipe(Effect.option);
+        if (Option.isSome(submitted)) {
+          return {
+            id: input.id,
+            dispatched: true,
+            detail: `Submitted Hermes cron '${input.id}' via gateway.`,
+          } satisfies PersonalHermesCronRunResult;
+        }
+      }
+      const triggered = yield* bridge
+        .httpJson({
+          method: "POST",
+          path: `/api/cron/jobs/${encodeURIComponent(input.id)}/trigger${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
+        })
+        .pipe(Effect.option);
+      if (Option.isSome(triggered)) {
+        return {
+          id: input.id,
+          dispatched: true,
+          detail: `Triggered Hermes cron '${input.id}' via gateway.`,
+        } satisfies PersonalHermesCronRunResult;
+      }
+    }
+
     const settings = yield* readSettings;
-    const { jobs } = yield* jobsLock.withPermits(1)(readJobsFileUnlocked());
+    const { jobs } = yield* jobsLock.withPermits(1)(
+      readJobsFileUnlocked(resolvedProfile.hermesHome),
+    );
     const job = jobs.find((entry) => entry.id === input.id);
     if (!job) {
       return yield* new PersonalAgentHubError({
@@ -537,7 +795,7 @@ const make = Effect.gen(function* () {
           timeoutBehavior: "timedOutResult",
           env: {
             ...env,
-            HERMES_HOME: resolveHermesHome(),
+            HERMES_HOME: resolvedProfile.hermesHome,
           },
         })
         .pipe(
@@ -716,12 +974,171 @@ const make = Effect.gen(function* () {
     } satisfies PersonalBriefingsListResult;
   });
 
+  const inboxSeenKey = (normalizedProfileId: string | undefined, sessionId: string) =>
+    `${normalizedProfileId ?? "default"}:${sessionId}`;
+
+  const notifyNewUnreadInboxItems = Effect.fnUntraced(function* (
+    normalizedProfileId: string | undefined,
+    items: ReadonlyArray<PersonalInboxItem>,
+  ) {
+    if (seenUnreadInboxIds.size > MAX_SEEN_INBOX_IDS) {
+      seenUnreadInboxIds.clear();
+    }
+    for (const item of items) {
+      const key = inboxSeenKey(normalizedProfileId, item.sessionId);
+      if (!item.unread) {
+        seenUnreadInboxIds.delete(key);
+        continue;
+      }
+      if (seenUnreadInboxIds.has(key)) continue;
+      seenUnreadInboxIds.add(key);
+      yield* directPush
+        .sendAlert({
+          title: item.jobName.trim().length > 0 ? item.jobName : "Hermes Inbox",
+          message:
+            item.preview.trim().length > 0 ? summarizeText(item.preview) : "New inbox update.",
+          collapseKey: `hermes-inbox:${item.sessionId}`,
+          priority: "routine",
+        })
+        .pipe(Effect.ignore);
+    }
+  });
+
+  const listInbox: PersonalAutomationsService["Service"]["listInbox"] = Effect.fn(
+    "PersonalAutomationsService.listInbox",
+  )(function* (input) {
+    const normalizedProfileId = yield* normalizeHermesProfileId(input?.profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus !== "connected") {
+      return { items: [], unreadCount: 0 } satisfies PersonalInboxListResult;
+    }
+    const raw = yield* bridge
+      .wsRpc<unknown>("inbox.list", {
+        ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
+        ...(input?.limit !== undefined ? { limit: input.limit } : {}),
+      })
+      .pipe(
+        Effect.asSome,
+        Effect.catchIf(isGatewayUnavailableError, () => Effect.succeedNone),
+        Effect.mapError((cause) => toIoError("Failed to list Hermes inbox items.", cause)),
+      );
+    if (Option.isNone(raw)) {
+      return { items: [], unreadCount: 0 } satisfies PersonalInboxListResult;
+    }
+    const record = asRecord(raw.value) ?? {};
+    const items = (Array.isArray(record.items) ? record.items : [])
+      .map(normalizeInboxItem)
+      .filter((entry): entry is PersonalInboxItem => entry !== null);
+    const unreadCount =
+      typeof record.unread_count === "number" && Number.isFinite(record.unread_count)
+        ? Math.max(0, Math.trunc(record.unread_count))
+        : items.filter((item) => item.unread).length;
+    yield* notifyNewUnreadInboxItems(normalizedProfileId, items);
+    return { items, unreadCount } satisfies PersonalInboxListResult;
+  });
+
+  const markInboxRead: PersonalAutomationsService["Service"]["markInboxRead"] = Effect.fn(
+    "PersonalAutomationsService.markInboxRead",
+  )(function* (input) {
+    const normalizedProfileId = yield* normalizeHermesProfileId(input.profileId);
+    const read = input.read ?? true;
+    const raw = yield* bridge
+      .wsRpc<unknown>("inbox.read", {
+        ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
+        session_id: input.sessionId,
+        read,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          toIoError(`Failed to update inbox read state for '${input.sessionId}'.`, cause),
+        ),
+      );
+    const record = asRecord(raw) ?? {};
+    const unread = typeof record.unread === "boolean" ? record.unread : !read;
+    const key = inboxSeenKey(normalizedProfileId, input.sessionId);
+    if (!unread) {
+      seenUnreadInboxIds.delete(key);
+    }
+    return {
+      sessionId: typeof record.session_id === "string" ? record.session_id : input.sessionId,
+      unread,
+    } satisfies PersonalInboxMarkReadResult;
+  });
+
+  const continueInboxItem: PersonalAutomationsService["Service"]["continueInboxItem"] = Effect.fn(
+    "PersonalAutomationsService.continueInboxItem",
+  )(function* (input) {
+    const normalizedProfileId = yield* normalizeHermesProfileId(input.profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus !== "connected") {
+      return yield* new PersonalAgentHubError({
+        code: "unsupported",
+        detail: "Hermes gateway is not connected.",
+      });
+    }
+    const settings = yield* readSettings;
+    const projectId = settings.personalAgent.projectId;
+    if (projectId === null) {
+      return yield* new PersonalAgentHubError({
+        code: "invalid_input",
+        detail: "No personal agent project is configured.",
+      });
+    }
+    const instanceId = selectInstanceIdForProfile(settings, normalizedProfileId);
+
+    // Subscribe first so prompt.submit passes SUBSCRIPTION_REQUIRED and triggers continue_if_inbox.
+    yield* bridge
+      .wsRpc("session.resume", {
+        session_id: input.sessionId,
+        ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
+        omit_messages: true,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          toIoError(`Failed to attach to inbox session '${input.sessionId}'.`, cause),
+        ),
+      );
+
+    const submissionId = yield* random.uuidV4();
+    yield* bridge
+      .wsRpc("prompt.submit", {
+        session_id: input.sessionId,
+        text: input.replyText,
+        submission_id: submissionId,
+        ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          toIoError(`Failed to continue inbox session '${input.sessionId}'.`, cause),
+        ),
+      );
+
+    seenUnreadInboxIds.delete(inboxSeenKey(normalizedProfileId, input.sessionId));
+
+    const imported = yield* acpSessions
+      .importSession({
+        projectId,
+        instanceId,
+        sessionId: input.sessionId,
+        title: "Inbox Follow-up",
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          toIoError(`Failed to import inbox session '${input.sessionId}' into T3.`, cause),
+        ),
+      );
+    return { threadId: imported.threadId } satisfies PersonalInboxContinueResult;
+  });
+
   return PersonalAutomationsService.of({
     listAutomations,
     upsertHermesCron,
     toggleHermesCron,
     runHermesCronNow,
     deleteHermesCron,
+    listInbox,
+    markInboxRead,
+    continueInboxItem,
     listBriefings,
   });
 });

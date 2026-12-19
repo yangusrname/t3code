@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProjectId } from "@t3tools/contracts";
+import { type HermesGatewayEvent, HermesGatewayError, ProjectId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -8,11 +8,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
 import * as PersonalSkillsService from "./PersonalSkillsService.ts";
 
 function makeSkillsTestLayer(options: {
@@ -21,6 +23,14 @@ function makeSkillsTestLayer(options: {
   readonly workspaceRoot?: string;
   readonly disabledSkills?: ReadonlyArray<string>;
   readonly processRunner?: ProcessRunner.ProcessRunner["Service"]["run"];
+  readonly gatewayStatus?: "connected" | "offline" | "draining";
+  readonly httpJson?: (
+    input: HermesGatewayBridge.HermesGatewayHttpJsonInput,
+  ) => Effect.Effect<unknown, HermesGatewayError>;
+  readonly wsRpc?: (
+    method: string,
+    params?: Record<string, unknown>,
+  ) => Effect.Effect<unknown, HermesGatewayError>;
 }) {
   const projectId = ProjectId.make("personal-project-1");
   const configLayer = ServerConfig.ServerConfig.layerTest(options.baseDir, {
@@ -58,11 +68,31 @@ function makeSkillsTestLayer(options: {
         })),
   });
 
+  const bridgeLayer = Layer.succeed(HermesGatewayBridge.HermesGatewayBridge, {
+    getStatus: () => Effect.succeed(options.gatewayStatus ?? "offline"),
+    wsRpc: <Res = unknown>(method: string, params?: Record<string, unknown>) =>
+      (options.wsRpc
+        ? options.wsRpc(method, params)
+        : Effect.fail(
+            new HermesGatewayError({ code: "offline", detail: "Hermes gateway is offline." }),
+          )
+      ).pipe(Effect.map((res) => res as Res)),
+    httpJson: <Res = unknown>(input: HermesGatewayBridge.HermesGatewayHttpJsonInput) =>
+      (options.httpJson
+        ? options.httpJson(input)
+        : Effect.fail(
+            new HermesGatewayError({ code: "offline", detail: "Hermes gateway is offline." }),
+          )
+      ).pipe(Effect.map((res) => res as Res)),
+    events: Stream.empty as Stream.Stream<HermesGatewayEvent>,
+  });
+
   const deps = Layer.mergeAll(
     configLayer,
     settingsLayer,
     projectsLayer,
     processRunnerLayer,
+    bridgeLayer,
     Layer.succeed(HostProcess.HomeDirectory, options.homeDir),
     Layer.succeed(HostProcess.Environment, {}),
     Layer.succeed(HostProcess.Platform, "linux"),
@@ -420,6 +450,89 @@ describe("PersonalSkillsService", () => {
             "official/research/gitnexus-explorer",
           ],
           ["skills", "uninstall", "--yes", "gitnexus-explorer"],
+        ]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "toggleSkill calls PUT /api/skills/toggle and reloads active sessions via skills.reload when gateway is connected",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-skills-gw-base-" });
+        const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-skills-gw-home-" });
+        const profileSkillDir = path.join(
+          homeDir,
+          ".hermes",
+          "profiles",
+          "researcher",
+          "skills",
+          "research",
+          "deep-dive",
+        );
+        yield* fs.makeDirectory(profileSkillDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(profileSkillDir, "SKILL.md"),
+          "---\nname: deep-dive\ndescription: Deep research skill.\n---\n# Deep Dive\n",
+        );
+
+        const httpCalls: Array<HermesGatewayBridge.HermesGatewayHttpJsonInput> = [];
+        const wsCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+
+        const result = yield* Effect.gen(function* () {
+          const service = yield* PersonalSkillsService.PersonalSkillsService;
+          const settingsService = yield* ServerSettings.ServerSettingsService;
+          const toggled = yield* service.toggleSkill({
+            id: "hermes:research/deep-dive",
+            enabled: false,
+            profileId: "researcher",
+          });
+          const settings = yield* settingsService.getSettings;
+          return { toggled, disabledSkills: settings.disabledSkills };
+        }).pipe(
+          Effect.provide(
+            makeSkillsTestLayer({
+              baseDir,
+              homeDir,
+              gatewayStatus: "connected",
+              httpJson: (input) => {
+                httpCalls.push(input);
+                if (input.method === "GET" && input.path.startsWith("/api/skills")) {
+                  return Effect.succeed([]);
+                }
+                return Effect.succeed({ ok: true, name: "deep-dive", enabled: false });
+              },
+              wsRpc: (method, params) => {
+                wsCalls.push({ method, ...(params ? { params } : {}) });
+                if (method === "session.list") {
+                  return Effect.succeed({
+                    sessions: [{ id: "sess-1" }, { id: "sess-2" }],
+                  });
+                }
+                return Effect.succeed({ output: "Reloading skills...", result: { total: 1 } });
+              },
+            }),
+          ),
+        );
+
+        expect(result.disabledSkills).toContain("deep-dive");
+        const toggleCall = httpCalls.find(
+          (call) => call.method === "PUT" && call.path.startsWith("/api/skills/toggle"),
+        );
+        expect(toggleCall).toBeDefined();
+        expect(toggleCall?.profileId).toBeUndefined();
+        expect(toggleCall?.path).toBe("/api/skills/toggle?profile=researcher");
+        expect(toggleCall?.body).toEqual({
+          name: "deep-dive",
+          enabled: false,
+          profile: "researcher",
+        });
+
+        expect(wsCalls).toEqual([
+          { method: "session.list", params: { profile: "researcher", limit: 20 } },
+          { method: "skills.reload", params: { session_id: "sess-1", profile: "researcher" } },
+          { method: "skills.reload", params: { session_id: "sess-2", profile: "researcher" } },
         ]);
       }).pipe(Effect.provide(NodeServices.layer)),
   );

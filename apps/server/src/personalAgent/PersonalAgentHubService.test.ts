@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  type HermesGatewayEvent,
+  HermesGatewayError,
   MessageId,
   NodeId,
   type OrchestrationV2ThreadProjection,
@@ -19,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -26,6 +29,7 @@ import * as PhoneDeviceBridgeService from "../phoneDevice/PhoneDeviceBridgeServi
 import * as ProjectService from "../project/ProjectService.ts";
 import * as DirectPushService from "../push/DirectPushService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
 import * as PersonalAgentHubService from "./PersonalAgentHubService.ts";
 
 function buildFakeProjection(input: {
@@ -145,6 +149,11 @@ function makeServiceLayer(options: {
   readonly initialSettings?: Parameters<typeof ServerSettings.ServerSettingsService.layerTest>[0];
   readonly projection?: OrchestrationV2ThreadProjection;
   readonly projectWorkspace?: string;
+  readonly gatewayStatus?: "connected" | "offline" | "draining";
+  readonly wsRpc?: (
+    method: string,
+    params?: Record<string, unknown>,
+  ) => Effect.Effect<unknown, HermesGatewayError>;
 }) {
   const threadId = options.projection?.thread.id ?? ThreadId.make("personal-1");
   const projectId = options.projection?.thread.projectId ?? ProjectId.make("project-1");
@@ -208,6 +217,28 @@ function makeServiceLayer(options: {
       ]),
   } as unknown as PhoneDeviceBridgeService.PhoneDeviceBridgeService["Service"]);
 
+  const bridgeLayer = Layer.succeed(HermesGatewayBridge.HermesGatewayBridge, {
+    getStatus: () => Effect.succeed(options.gatewayStatus ?? "offline"),
+    wsRpc: <Res = unknown>(method: string, params?: Record<string, unknown>) =>
+      (options.wsRpc
+        ? options.wsRpc(method, params)
+        : Effect.fail(
+            new HermesGatewayError({
+              code: "offline",
+              detail: "Hermes gateway is offline.",
+            }),
+          )
+      ).pipe(Effect.map((res) => res as Res)),
+    httpJson: <Res = unknown>() =>
+      Effect.fail(
+        new HermesGatewayError({
+          code: "offline",
+          detail: "Hermes gateway is offline.",
+        }),
+      ) as Effect.Effect<Res, HermesGatewayError>,
+    events: Stream.empty as Stream.Stream<HermesGatewayEvent>,
+  });
+
   const deps = Layer.mergeAll(
     configLayer,
     settingsLayer,
@@ -215,6 +246,7 @@ function makeServiceLayer(options: {
     projectsLayer,
     pushLayer,
     phoneLayer,
+    bridgeLayer,
     Layer.succeed(HostProcess.HomeDirectory, options.homeDir),
     Layer.succeed(HostProcess.Environment, {}),
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
@@ -617,6 +649,222 @@ describe("PersonalAgentHubService", () => {
             }),
           ),
         );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "scopes SOUL.md and memory reads/writes to named profileId and rejects path traversal",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hub-prof-base-" });
+        const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hub-prof-home-" });
+        const hermesDir = path.join(homeDir, ".hermes");
+        const researcherDir = path.join(hermesDir, "profiles", "researcher");
+        yield* fs.makeDirectory(researcherDir, { recursive: true });
+        yield* fs.writeFileString(path.join(hermesDir, "SOUL.md"), "# Default Soul\n");
+        yield* fs.writeFileString(path.join(researcherDir, "SOUL.md"), "# Researcher Soul\n");
+
+        const hermesId = ProviderInstanceId.make("acp-hermes");
+        yield* Effect.gen(function* () {
+          const hub = yield* PersonalAgentHubService.PersonalAgentHubService;
+
+          const defaultSoul = yield* hub.getSoul({ profileId: "main" });
+          expect(defaultSoul.content).toBe("# Default Soul\n");
+          expect(defaultSoul.path).toBe(path.join(hermesDir, "SOUL.md"));
+
+          const researcherSoul = yield* hub.getSoul({ profileId: "researcher" });
+          expect(researcherSoul.content).toBe("# Researcher Soul\n");
+          expect(researcherSoul.path).toBe(path.join(researcherDir, "SOUL.md"));
+
+          const updated = yield* hub.saveSoul({
+            profileId: "researcher",
+            content: "# Updated Researcher Soul\n",
+            expectedEtag: researcherSoul.etag,
+          });
+          expect(updated.content).toBe("# Updated Researcher Soul\n");
+          expect(updated.hasBackup).toBe(true);
+
+          const defaultAfter = yield* hub.getSoul();
+          expect(defaultAfter.content).toBe("# Default Soul\n");
+
+          const invalid = yield* hub.getSoul({ profileId: "../escape" }).pipe(Effect.flip);
+          expect(invalid.code).toBe("invalid_input");
+        }).pipe(
+          Effect.provide(
+            makeServiceLayer({
+              baseDir,
+              homeDir,
+              initialSettings: {
+                providerInstances: {
+                  [hermesId]: {
+                    driver: ProviderDriverKind.make("acpRegistry"),
+                    enabled: true,
+                    displayName: "Hermes",
+                    config: { commandPath: "/usr/local/bin/hermes" },
+                  },
+                },
+                personalAgent: { providerInstanceId: hermesId },
+              },
+            }),
+          ),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "distillThreadToMemory uses llm.oneshot when gateway is connected and falls back on 4001/offline",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hub-distill-base-" });
+        const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hub-distill-home-" });
+        const hermesDir = path.join(homeDir, ".hermes");
+        yield* fs.makeDirectory(hermesDir, { recursive: true });
+        const hermesId = ProviderInstanceId.make("acp-hermes");
+        const threadId = ThreadId.make("thread-distill-1");
+        const now = DateTime.makeUnsafe("2026-12-18T10:00:00.000Z");
+
+        const projection = buildFakeProjection({
+          threadId,
+          projectId: ProjectId.make("project-1"),
+          workspaceRoot: homeDir,
+          turnItems: [],
+          messages: [
+            {
+              id: MessageId.make("msg-1"),
+              role: "user",
+              text: "I prefer concise TypeScript examples without extra boilerplate.",
+              attachments: [],
+              turnId: null,
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+            {
+              id: MessageId.make("msg-2"),
+              role: "assistant",
+              text: "We decided to deploy the webhook relay on port 8787.",
+              attachments: [],
+              turnId: null,
+              streaming: false,
+              createdAt: now,
+              updatedAt: now,
+            },
+          ] as unknown as OrchestrationV2ThreadProjection["messages"],
+        });
+
+        const wsCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+        const llmResult = yield* Effect.gen(function* () {
+          const hub = yield* PersonalAgentHubService.PersonalAgentHubService;
+          return yield* hub.distillThreadToMemory({ threadId, profileId: "researcher" });
+        }).pipe(
+          Effect.provide(
+            makeServiceLayer({
+              baseDir,
+              homeDir,
+              projection,
+              gatewayStatus: "connected",
+              wsRpc: (method, params) => {
+                wsCalls.push({ method, ...(params ? { params } : {}) });
+                return Effect.succeed({
+                  text: JSON.stringify({
+                    candidates: [
+                      { scope: "user", content: "Prefers concise TypeScript examples." },
+                      { scope: "memory", content: "Webhook relay runs on port 8787." },
+                    ],
+                  }),
+                });
+              },
+              initialSettings: {
+                providerInstances: {
+                  [hermesId]: {
+                    driver: ProviderDriverKind.make("acpRegistry"),
+                    enabled: true,
+                    displayName: "Hermes",
+                    config: { commandPath: "/usr/local/bin/hermes" },
+                  },
+                },
+                personalAgent: { providerInstanceId: hermesId },
+              },
+            }),
+          ),
+        );
+
+        expect(wsCalls).toHaveLength(1);
+        expect(wsCalls[0]?.method).toBe("llm.oneshot");
+        expect(wsCalls[0]?.params?.profile).toBe("researcher");
+        expect(llmResult.candidates).toEqual([
+          { scope: "user", content: "Prefers concise TypeScript examples." },
+          { scope: "memory", content: "Webhook relay runs on port 8787." },
+        ]);
+
+        // Fallback when gateway returns 4001 (draining)
+        const drainingFallback = yield* Effect.gen(function* () {
+          const hub = yield* PersonalAgentHubService.PersonalAgentHubService;
+          return yield* hub.distillThreadToMemory({ threadId });
+        }).pipe(
+          Effect.provide(
+            makeServiceLayer({
+              baseDir,
+              homeDir,
+              projection,
+              gatewayStatus: "connected",
+              wsRpc: () =>
+                Effect.fail(
+                  new HermesGatewayError({
+                    code: "protocol",
+                    detail: "4001 runtime_draining",
+                  }),
+                ),
+              initialSettings: {
+                providerInstances: {
+                  [hermesId]: {
+                    driver: ProviderDriverKind.make("acpRegistry"),
+                    enabled: true,
+                    displayName: "Hermes",
+                    config: { commandPath: "/usr/local/bin/hermes" },
+                  },
+                },
+                personalAgent: { providerInstanceId: hermesId },
+              },
+            }),
+          ),
+        );
+
+        expect(drainingFallback.candidates.length).toBeGreaterThan(0);
+        expect(drainingFallback.candidates.some((c) => c.scope === "user")).toBe(true);
+        expect(drainingFallback.candidates.some((c) => c.scope === "memory")).toBe(true);
+
+        // Fallback when gateway is offline
+        const offlineFallback = yield* Effect.gen(function* () {
+          const hub = yield* PersonalAgentHubService.PersonalAgentHubService;
+          return yield* hub.distillThreadToMemory({ threadId });
+        }).pipe(
+          Effect.provide(
+            makeServiceLayer({
+              baseDir,
+              homeDir,
+              projection,
+              gatewayStatus: "offline",
+              initialSettings: {
+                providerInstances: {
+                  [hermesId]: {
+                    driver: ProviderDriverKind.make("acpRegistry"),
+                    enabled: true,
+                    displayName: "Hermes",
+                    config: { commandPath: "/usr/local/bin/hermes" },
+                  },
+                },
+                personalAgent: { providerInstanceId: hermesId },
+              },
+            }),
+          ),
+        );
+
+        expect(offlineFallback.candidates.length).toBeGreaterThan(0);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
