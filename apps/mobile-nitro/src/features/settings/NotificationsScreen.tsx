@@ -1,36 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { DirectPushStatus, EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "nitro-ui-core";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import {
-  preferencesAtom,
-  preferencesLoadedAtom,
-  savePreferences,
-} from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { connectedEnvironmentIdsAtom } from "../../state/threadList.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { showAlert } from "../../ui/uikit.ts";
 import {
-  applyLiveActivityUpdatesPreference,
-  isLiveActivityEnvironmentUpdateError,
-} from "../notifications/liveActivityPreferences.ts";
-import {
   type NotificationPermission,
   readNotificationPermission,
   requestNotificationPermission,
   syncDirectPushEnvironments,
 } from "../notifications/pushRegistration.ts";
-import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 
 async function alertOpenSettings(title: string, message: string): Promise<void> {
   const buttons = [
@@ -40,42 +29,23 @@ async function alertOpenSettings(title: string, message: string): Promise<void> 
   if ((await showAlert(title, message, buttons)) === 1) t3Platform().openAppSettings();
 }
 
-function isAndroidLiveUpdateSettingsSupported(): boolean {
-  if (Platform.OS !== "android") return false;
-  try {
-    const version = t3Platform().getAppBuild().systemVersion;
-    const major = Number.parseInt(version.split(".")[0] ?? "", 10);
-    return Number.isFinite(major) && major >= 36;
-  } catch {
-    return false;
-  }
-}
-
 type DirectPushEnvState =
   | { readonly kind: "loading" }
   | { readonly kind: "ready"; readonly status: DirectPushStatus }
   | { readonly kind: "error"; readonly message: string };
 
-/** Settings → Notifications: OS permission, agent activity, and per-environment Direct Push. */
+/** Settings → Notifications: OS notification permission and per-environment Direct Push. */
 export function NotificationsScreen() {
   const m = useMessages();
-  const preferences = useAtomValue(preferencesAtom);
-  const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [permission, setPermission] = useState<NotificationPermission | "checking">("checking");
   const [requesting, setRequesting] = useState(false);
-  const [liveActivityUpdating, setLiveActivityUpdating] = useState(false);
-  const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
   const [pushStatuses, setPushStatuses] = useState<ReadonlyMap<EnvironmentId, DirectPushEnvState>>(
     () => new Map(),
   );
   const [sendingTestId, setSendingTestId] = useState<EnvironmentId | null>(null);
-  const liveActivityWriteInFlight = useRef(false);
   const mountedRef = useRef(true);
-
-  const isAndroid = Platform.OS === "android";
-  const supportsAndroidLiveUpdateSettings = isAndroidLiveUpdateSettingsSupported();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -173,85 +143,6 @@ export function NotificationsScreen() {
     );
   };
 
-  const onOnlyWhenNeededChange = async (notificationsOnlyWhenNeeded: boolean) => {
-    setSavingOnlyWhenNeeded(true);
-    try {
-      await savePreferences({ notificationsOnlyWhenNeeded }).catch(() => undefined);
-    } finally {
-      setSavingOnlyWhenNeeded(false);
-    }
-  };
-
-  const onLiveActivitiesChange = async (enabled: boolean) => {
-    if (liveActivityWriteInFlight.current) return;
-
-    liveActivityWriteInFlight.current = true;
-    setLiveActivityUpdating(true);
-    try {
-      if (enabled && isAndroid) {
-        const nextPerm = await requestNotificationPermission().catch(() => null);
-        if (nextPerm === null) {
-          void showAlert(
-            mNow(msg("Ongoing activity unavailable")),
-            mNow(msg("Could not enable agent notifications.")),
-          );
-          return;
-        }
-        setPermission(nextPerm);
-        if (nextPerm !== "granted") {
-          await alertOpenSettings(
-            mNow(msg("Notification permission needed")),
-            mNow(msg("Enable notifications in system Settings to show ongoing agent activity.")),
-          );
-          return;
-        }
-      }
-
-      const { someUnsupported } = await applyLiveActivityUpdatesPreference({
-        enabled,
-        previousEnabled: preferences.liveActivitiesEnabled,
-        clerkToken: null,
-      });
-
-      if (connectedIds.length > 0) {
-        await syncDirectPushEnvironments(connectedIds).catch(() => undefined);
-        loadPushStatuses(connectedIds);
-      }
-
-      if (someUnsupported) {
-        void showAlert(
-          mNow(msg("Some environments need an update")),
-          mNow(
-            msg(
-              "The device preference was saved. Update older environment servers to apply the setting there.",
-            ),
-          ),
-        );
-      }
-    } catch (error) {
-      if (isLiveActivityEnvironmentUpdateError(error)) {
-        void showAlert(
-          mNow(msg("Some environments were updated")),
-          mNow(
-            msg`The device setting was not saved. The new setting was applied to: ${{ environments: error.updatedEnvironments.join(", ") }}.`,
-          ),
-        );
-      } else {
-        void showAlert(
-          isAndroid
-            ? mNow(msg("Ongoing activity unavailable"))
-            : mNow(msg("Live Activities unavailable")),
-          error instanceof Error
-            ? (errorDisplayMessage(error, mNow) ?? error.message)
-            : mNow(msg("Could not enable agent activity updates.")),
-        );
-      }
-    } finally {
-      liveActivityWriteInFlight.current = false;
-      setLiveActivityUpdating(false);
-    }
-  };
-
   const sendTestPush = async (environmentId: EnvironmentId) => {
     if (sendingTestId !== null) return;
     setSendingTestId(environmentId);
@@ -277,18 +168,6 @@ export function NotificationsScreen() {
     loadPushStatuses(connectedIds);
   };
 
-  const liveActivityTitle = isAndroid
-    ? supportsAndroidLiveUpdateSettings
-      ? m(msg("Agent Live Updates"))
-      : m(msg("Ongoing Agent Activity"))
-    : m(msg("Live Activity Updates"));
-  const liveActivityDescription = isAndroid
-    ? m(msg("Show running agents and pending approvals in an ongoing notification"))
-    : m(msg("Show running agents and pending approvals on the Lock Screen and Dynamic Island"));
-  const liveActivityChecked = !preferencesLoaded
-    ? null
-    : (preferences.liveActivitiesEnabled || liveActivityUpdating) && permission === "granted";
-
   return (
     <SettingsPage>
       <GroupedSection title={m(msg("Agent activity"))}>
@@ -301,36 +180,6 @@ export function NotificationsScreen() {
           disabled={requesting}
           onChange={onNotificationsChange}
         />
-        <ToggleRow
-          title={m(msg("Only when a thread needs you"))}
-          description={m(msg("Approvals, questions and failures. Finished turns stay quiet."))}
-          value={preferencesLoaded ? preferences.notificationsOnlyWhenNeeded : null}
-          disabled={savingOnlyWhenNeeded}
-          onChange={(value) => void onOnlyWhenNeededChange(value)}
-        />
-        <ToggleRow
-          title={liveActivityTitle}
-          description={liveActivityDescription}
-          value={liveActivityChecked}
-          disabled={!preferencesLoaded || liveActivityUpdating}
-          onChange={(value) => void onLiveActivitiesChange(value)}
-        />
-        {supportsAndroidLiveUpdateSettings ? (
-          <ActionRow
-            icon="bolt.circle"
-            title={m(msg("Live Update Settings"))}
-            onPress={() => {
-              if (!t3Platform().openAndroidLiveUpdateSettings()) {
-                void showAlert(
-                  mNow(msg("Couldn't open Settings")),
-                  mNow(
-                    msg`Open Android Settings, select ${{ product: "T3 Code" }}, then enable Live Updates in Notifications.`,
-                  ),
-                );
-              }
-            }}
-          />
-        ) : null}
       </GroupedSection>
       {connectedIds.length === 0 ? (
         <Note>

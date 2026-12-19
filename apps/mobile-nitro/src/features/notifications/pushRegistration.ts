@@ -606,19 +606,6 @@ export async function syncDirectPushEnvironments(
   const label = build.deviceName.trim() || null;
   const ongoingEnabled = isLiveActivitiesEnabled();
 
-  if (Platform.OS === "android") {
-    try {
-      t3Platform().configureAndroidAgentNotifications(
-        deviceId,
-        "direct",
-        appUrlScheme(build.bundleId),
-        ongoingEnabled,
-      );
-    } catch {
-      // Non-fatal in headless test environments.
-    }
-  }
-
   for (const environmentId of environmentIds) {
     const signature = `${deviceId}:${pushToken}:${ongoingEnabled ? "1" : "0"}`;
     if (registeredDirectPushTokens.get(environmentId) === signature) continue;
