@@ -71,6 +71,7 @@ import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { classifyThreadDomain, resolveThreadDomainChrome } from "@t3tools/shared/threadDomain";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
@@ -2179,6 +2180,18 @@ export default function ChatView(props: ChatViewProps) {
   }, [environmentId, gitStatusCwd, liveIsGitRepo]);
   const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
   const isGitRepo = knownIsGitRepo === true;
+  const threadDomain = classifyThreadDomain({
+    threadId: activeThread?.id ?? null,
+    projectId: activeThread?.projectId ?? null,
+    personalProjectId: serverConfig?.settings.personalAgent.projectId ?? null,
+    personalThreadId: serverConfig?.settings.personalAgent.threadId ?? null,
+    providerInstanceId: activeProviderInstanceId,
+    isHermesProvider: selectedProvider === "hermes",
+  });
+  const threadDomainChrome = resolveThreadDomainChrome({
+    domain: threadDomain,
+    knownIsGitRepo,
+  });
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
     isGitRepo ||
@@ -2216,7 +2229,7 @@ export default function ChatView(props: ChatViewProps) {
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-      isGitRepo,
+      isGitRepo: threadDomainChrome.showGitControls,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
   const terminalShortcutLabelOptions = {
@@ -2775,11 +2788,13 @@ export default function ChatView(props: ChatViewProps) {
   const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject, {
     revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
   });
-  const workspaceModesOffered = offersWorkspaceModes({
-    isScratchProject: activeProjectIsScratch,
-    isGitRepo,
-    tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
-  });
+  const workspaceModesOffered =
+    threadDomain === "coding" &&
+    offersWorkspaceModes({
+      isScratchProject: activeProjectIsScratch,
+      isGitRepo: threadDomainChrome.showWorktreeControls,
+      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
+    });
   const rememberedWorktreeRepositories = useRememberedWorktreeRepositories(activeProject ?? null);
   const sendEnvMode = resolveSendEnvMode({
     requestedEnvMode: envMode,
@@ -4144,9 +4159,7 @@ export default function ChatView(props: ChatViewProps) {
                 isServerThread &&
                 serverConfig !== null &&
                 serverConfig.settings.personalAgent.enabled &&
-                (serverConfig.settings.personalAgent.threadId === activeThread.id ||
-                  (serverConfig.settings.personalAgent.projectId !== null &&
-                    serverConfig.settings.personalAgent.projectId === activeThread.projectId))
+                threadDomainChrome.showPersonalActions
               }
               activeThreadTitle={activeThread.title}
               activeThreadLinkOrigin={
@@ -4616,8 +4629,10 @@ export default function ChatView(props: ChatViewProps) {
                                   projectId={activeThread.projectId}
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
-                                  showGitControls={workspaceModesOffered}
-                                  showBranchControls={isGitRepo}
+                                  showGitControls={
+                                    threadDomainChrome.showGitControls && workspaceModesOffered
+                                  }
+                                  showBranchControls={threadDomainChrome.showGitControls}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
                                   onEnvModeChange={onEnvModeChangeStable}
                                   startFromOrigin={startFromOrigin}

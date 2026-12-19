@@ -101,6 +101,7 @@ vi.mock("./threads.ts", () => ({
 import {
   beginNewChat,
   beginNewChatFromPullRequest,
+  homeDomainFilterAtom,
   newChatDraftAtom,
   newChatSent,
   resetNewChat,
@@ -116,6 +117,7 @@ const pullRequestReference = "https://github.com/acme/repo/pull/123";
 beforeEach(() => {
   enqueueNewChat.mockClear();
   ensurePersonalAgent.mockClear();
+  appAtomRegistry.set(homeDomainFilterAtom, "all");
   projectAtomResult.current = {
     id: "project",
     title: "Project",
@@ -268,4 +270,22 @@ it("preserves coding project and worktree defaults when beginNewChat specifies c
     workspaceMode: "worktree",
     branch: "main",
   });
+});
+
+it("defaults beginNewChat() to coding domain when homeDomainFilterAtom is coding", () => {
+  appAtomRegistry.set(homeDomainFilterAtom, "coding");
+  beginNewChat();
+  expect(appAtomRegistry.get(newChatDraftAtom)?.domain).toBe("coding");
+
+  appAtomRegistry.set(homeDomainFilterAtom, "personal");
+  beginNewChat();
+  expect(appAtomRegistry.get(newChatDraftAtom)?.domain).toBe("personal");
+
+  appAtomRegistry.set(homeDomainFilterAtom, "external");
+  beginNewChat();
+  expect(appAtomRegistry.get(newChatDraftAtom)?.domain).toBe("personal");
+
+  appAtomRegistry.set(homeDomainFilterAtom, "all");
+  beginNewChat();
+  expect(appAtomRegistry.get(newChatDraftAtom)?.domain).toBe("personal");
 });

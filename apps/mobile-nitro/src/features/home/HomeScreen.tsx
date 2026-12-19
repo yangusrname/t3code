@@ -108,7 +108,7 @@ import {
   markLiveThreadShellSubmitted,
 } from "../../platform/startupTrace.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { beginNewChat } from "../../state/newChat.ts";
+import { beginNewChat, type HomeDomainFilter, homeDomainFilterAtom } from "../../state/newChat.ts";
 import {
   showMoreOlderSettled,
   useOlderSettledShelf,
@@ -199,8 +199,6 @@ import {
   type ThreadRowData,
 } from "./ThreadListRow.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
-
-type ThreadDomainFilter = "all" | "personal" | "coding" | "external";
 
 function isExternalThread(thread: EnvironmentThreadShell): boolean {
   return (
@@ -635,7 +633,10 @@ function ChatsContent() {
       : null;
   const selectedThreadKey = useSidebarRowThreadKey(openSplitThreadKey);
   const [query, setQuery] = useState("");
-  const [domainFilter, setDomainFilter] = useState<ThreadDomainFilter>("all");
+  const domainFilter = useAtomValue(homeDomainFilterAtom);
+  const setDomainFilter = useCallback((next: HomeDomainFilter) => {
+    appAtomRegistry.set(homeDomainFilterAtom, next);
+  }, []);
   const searchQuery = query.trim();
   const searching = searchQuery !== "";
   // Results read live rows, so the held list is off screen and catches up meanwhile.

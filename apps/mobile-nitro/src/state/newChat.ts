@@ -89,6 +89,13 @@ export function selectNewChatProject(
   updateNewChat({ domain, environmentId, projectId, baseBranch: null, repositories: null });
 }
 
+export type HomeDomainFilter = ThreadDomain | "all" | "external";
+
+export const homeDomainFilterAtom = Atom.make<HomeDomainFilter>("all").pipe(
+  Atom.keepAlive,
+  Atom.withLabel("nitro:home-domain-filter"),
+);
+
 export const newChatDraftAtom = Atom.make<NewChatDraft | null>(null).pipe(
   Atom.keepAlive,
   Atom.withLabel("nitro:new-chat-draft"),
@@ -120,7 +127,12 @@ export function beginNewChat(options?: {
   readonly projectId?: ProjectId;
 }): void {
   const domain: ThreadDomain =
-    options?.domain ?? (options?.projectId !== undefined ? "coding" : "personal");
+    options?.domain ??
+    (options?.projectId !== undefined
+      ? "coding"
+      : appAtomRegistry.get(homeDomainFilterAtom) === "coding"
+        ? "coding"
+        : "personal");
   if (options?.environmentId !== undefined || options?.projectId !== undefined) {
     appAtomRegistry.set(newChatDraftAtom, {
       ...freshDraft(undefined, domain),
