@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  type AgentSessionImportSource,
   type AgentSessionProjectCandidate,
   type AgentSessionScanResult,
   type HermesGatewayEvent,
@@ -15,6 +16,7 @@ import {
   ThreadId,
   type AcpRegistryImportSessionInput,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,10 +28,12 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as AgentControlTowerService from "./AgentControlTowerService.ts";
 import * as ExternalSessionAdopter from "./ExternalSessionAdopter.ts";
 import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
@@ -90,33 +94,55 @@ const makeHarness = (options?: {
     readonly updatedAt: string | null;
   }>;
   readonly personalProjectId?: ProjectId;
+  readonly savedPersonalProjectId?: ProjectId | null;
+  readonly homeDir?: string;
+  readonly runtimeRows?: ReadonlyArray<ProviderSessionRuntime.ProviderSessionRuntime>;
   readonly importResult?: { readonly importedCount: number; readonly skippedCount: number };
   readonly threadShells?: Readonly<
-    Record<string, { readonly id: ThreadId; readonly projectId: ProjectId }>
+    Record<
+      string,
+      { readonly id: ThreadId; readonly projectId: ProjectId; readonly deletedAt?: string | null }
+    >
   >;
 }) =>
   Effect.gen(function* () {
     const gitMarkers = new Set(options?.gitMarkers ?? []);
     const projectMap = new Map<string, Project>();
+    const projectById = new Map<ProjectId, Project>();
     for (const p of options?.existingProjects ?? []) {
       projectMap.set(p.workspaceRoot, p);
+      projectById.set(p.id, p);
     }
     const bootstrapped: Array<{ projectId: ProjectId; workspaceRoot: string; title: string }> = [];
     const importerCalls: Array<AgentSessionImporter.AgentSessionImportOptions> = [];
     const acpImportCalls: Array<AcpRegistryImportSessionInput> = [];
     const personalEnsureCalls: Array<{ profileId?: string; autoConfigureHermes?: boolean }> = [];
+    const settingsUpdates: Array<Record<string, unknown>> = [];
+    const completedSourcesSeen: Array<ReadonlyArray<AgentSessionImportSource>> = [];
     const wsCalls = yield* Ref.make<Array<RecordedWsCall>>([]);
     const statusRef = yield* Ref.make<"connected" | "offline" | "draining">(
       options?.gatewayStatus ?? "connected",
     );
     const eventPubSub = yield* PubSub.unbounded<HermesGatewayEvent>();
     const personalProjectId = options?.personalProjectId ?? ProjectId.make("project-personal-work");
+    const homeDir = options?.homeDir ?? "/home/user";
+    let savedPersonalProjectId: ProjectId | null =
+      options?.savedPersonalProjectId !== undefined
+        ? options.savedPersonalProjectId
+        : personalProjectId;
+
+    if (savedPersonalProjectId !== null && !projectById.has(savedPersonalProjectId)) {
+      const p = makeProject(savedPersonalProjectId, `${homeDir}/work`, "Personal");
+      projectMap.set(p.workspaceRoot, p);
+      projectById.set(p.id, p);
+    }
 
     const fileSystem = {
       exists: (target: string) => Effect.succeed(gitMarkers.has(target)),
     } as unknown as FileSystem.FileSystem;
 
     const projectService = {
+      getById: (id: ProjectId) => Effect.succeed(Option.fromUndefinedOr(projectById.get(id))),
       getByWorkspaceRoot: (root: string) =>
         Effect.succeed(Option.fromUndefinedOr(projectMap.get(root))),
       bootstrap: (input: ProjectService.ProjectBootstrapInput) =>
@@ -127,6 +153,7 @@ const makeHarness = (options?: {
           }
           const created = makeProject(input.projectId, input.workspaceRoot, input.title);
           projectMap.set(input.workspaceRoot, created);
+          projectById.set(created.id, created);
           bootstrapped.push({
             projectId: created.id,
             workspaceRoot: created.workspaceRoot,
@@ -135,6 +162,27 @@ const makeHarness = (options?: {
           return { project: created, created: true };
         }),
     } as unknown as ProjectService.ProjectService["Service"];
+
+    const settingsService = {
+      getSettings: Effect.sync(() => ({
+        personalAgent: {
+          projectId: savedPersonalProjectId,
+          workspacePath: "",
+          displayName: "Personal",
+        },
+      })),
+      updateSettings: (patch: { personalAgent?: { projectId?: ProjectId | null } }) =>
+        Effect.sync(() => {
+          settingsUpdates.push(patch as Record<string, unknown>);
+          if (patch.personalAgent && "projectId" in patch.personalAgent) {
+            savedPersonalProjectId = patch.personalAgent.projectId ?? null;
+          }
+        }),
+    } as unknown as ServerSettings.ServerSettingsService["Service"];
+
+    const runtimesService = {
+      list: () => Effect.succeed([...(options?.runtimeRows ?? [])]),
+    } as unknown as ProviderSessionRuntime.ProviderSessionRuntimeRepository["Service"];
 
     const personalAgentService = {
       ensureWorkspaceAndProvider: (input?: {
@@ -157,8 +205,23 @@ const makeHarness = (options?: {
         candidates: [...(options?.scanCandidates ?? [])],
         scannedAt: "2026-12-19T06:00:00.000Z",
       } satisfies AgentSessionScanResult),
-      recentThreads: (workspaceRoot: string) =>
-        Stream.fromIterable(options?.recentThreadsByPath?.[workspaceRoot] ?? []),
+      recentThreads: (
+        workspaceRoot: string,
+        completedSources: ReadonlyArray<AgentSessionImportSource> = [],
+      ) => {
+        completedSourcesSeen.push(completedSources);
+        const completedIds = new Set(
+          completedSources.map((s) => `${s.providerInstanceId}\0${s.providerSessionId}`),
+        );
+        const outcomes = (options?.recentThreadsByPath?.[workspaceRoot] ?? []).map((outcome) => {
+          if (outcome._tag !== "Importable") return outcome;
+          const key = `${outcome.source.providerInstanceId}\0${outcome.source.providerSessionId}`;
+          return completedIds.has(key)
+            ? ({ _tag: "AlreadyImported", source: outcome.source } as const)
+            : outcome;
+        });
+        return Stream.fromIterable(outcomes);
+      },
     } as unknown as AgentSessionScanner.AgentSessionScanner["Service"];
 
     const importerService = {
@@ -221,8 +284,11 @@ const makeHarness = (options?: {
       getShellSnapshot: () => Effect.succeed({ snapshotSequence: 0, threads: [] }),
       getThreadShell: (threadId: ThreadId) =>
         Effect.succeed(
-          (options?.threadShells?.[threadId] ??
-            null) as unknown as OrchestrationV2ThreadShell | null,
+          (() => {
+            const shell = options?.threadShells?.[threadId];
+            if (!shell) return null;
+            return { ...shell, deletedAt: shell.deletedAt ?? null };
+          })() as unknown as OrchestrationV2ThreadShell | null,
         ),
     } as unknown as ThreadManagement.ThreadManagementService["Service"];
 
@@ -236,6 +302,9 @@ const makeHarness = (options?: {
       Layer.succeed(HermesGatewayBridge.HermesGatewayBridge, bridgeService),
       Layer.succeed(HostTasksInspector.HostTasksInspector, hostTasksService),
       Layer.succeed(ThreadManagement.ThreadManagementService, threadsService),
+      Layer.succeed(ProviderSessionRuntime.ProviderSessionRuntimeRepository, runtimesService),
+      Layer.succeed(ServerSettings.ServerSettingsService, settingsService),
+      Layer.succeed(HostProcess.HomeDirectory, homeDir),
     ).pipe(Layer.provideMerge(NodeCrypto.layer), Layer.provideMerge(NodePath.layer));
 
     const adopterLayer = ExternalSessionAdopter.layer.pipe(Layer.provideMerge(deps));
@@ -248,6 +317,8 @@ const makeHarness = (options?: {
       importerCalls,
       acpImportCalls,
       personalEnsureCalls,
+      settingsUpdates,
+      completedSourcesSeen,
       wsCalls,
       projectMap,
     };
@@ -299,7 +370,18 @@ describe("ExternalSessionAdopter", () => {
                 worktree: null,
               },
               {
-                _tag: "AlreadyImported",
+                _tag: "Importable",
+                thread: {
+                  source: "codex",
+                  providerInstanceId: ProviderInstanceId.make("codex"),
+                  providerSessionId: "already-imported-id",
+                  title: "Already imported via runtime payload",
+                  model: "gpt-5",
+                  createdAt: "2026-12-19T05:00:00.000Z",
+                  updatedAt: "2026-12-19T05:20:00.000Z",
+                  messages: [],
+                  omittedMessageCount: 0,
+                },
                 source: {
                   provider: "codex",
                   providerInstanceId: ProviderInstanceId.make("codex"),
@@ -311,8 +393,74 @@ describe("ExternalSessionAdopter", () => {
                   inode: 2,
                   birthtimeMs: 1,
                 },
+                worktree: null,
+              },
+              {
+                _tag: "Importable",
+                thread: {
+                  source: "pi",
+                  providerInstanceId: ProviderInstanceId.make("pi"),
+                  providerSessionId: "already-owned-shell-id",
+                  title: "Already owned by deterministic shell",
+                  model: "pi-default",
+                  createdAt: "2026-12-19T05:00:00.000Z",
+                  updatedAt: "2026-12-19T05:10:00.000Z",
+                  messages: [],
+                  omittedMessageCount: 0,
+                },
+                source: {
+                  provider: "pi",
+                  providerInstanceId: ProviderInstanceId.make("pi"),
+                  providerSessionId: "already-owned-shell-id",
+                  filePath: "/home/user/.pi/s3.jsonl",
+                  size: 100,
+                  mtimeMs: 1,
+                  device: 1,
+                  inode: 3,
+                  birthtimeMs: 1,
+                },
+                worktree: null,
               },
             ],
+          },
+          runtimeRows: [
+            {
+              threadId: ThreadId.make("import:codex:already-imported-id"),
+              providerName: "codex",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              adapterKey: "codex",
+              runtimeMode: "full-access",
+              status: "stopped",
+              lastSeenAt: "2026-12-19T05:20:00.000Z",
+              resumeCursor: null,
+              runtimePayload: {
+                importedTranscripts: [
+                  {
+                    provider: "codex",
+                    providerInstanceId: ProviderInstanceId.make("codex"),
+                    providerSessionId: "already-imported-id",
+                    filePath: "/home/user/.codex/s2.jsonl",
+                    size: 100,
+                    mtimeMs: 1,
+                    device: 1,
+                    inode: 2,
+                    birthtimeMs: 1,
+                  },
+                ],
+              },
+            },
+          ],
+          threadShells: {
+            [ThreadId.make("import:codex:already-imported-id")]: {
+              id: ThreadId.make("import:codex:already-imported-id"),
+              projectId: ProjectId.make("project-existing"),
+              deletedAt: null,
+            },
+            [ThreadId.make("import:pi:already-owned-shell-id")]: {
+              id: ThreadId.make("import:pi:already-owned-shell-id"),
+              projectId: ProjectId.make("project-existing"),
+              deletedAt: null,
+            },
           },
           ownedHermesSessions: {
             "acp-hermes:hermes-owned-1": ThreadId.make("thread-already-owned"),
@@ -408,7 +556,11 @@ describe("ExternalSessionAdopter", () => {
         expect(ids).toContain("hermes-cli-1");
         expect(ids).toContain("hermes-tui-live");
         expect(ids).not.toContain("already-imported-id");
+        expect(ids).not.toContain("already-owned-shell-id");
         expect(ids).not.toContain("hermes-owned-1");
+        expect(harness.completedSourcesSeen[0]?.map((s) => s.providerSessionId)).toEqual([
+          "already-imported-id",
+        ]);
         expect(ids).not.toContain("hermes-weixin-1");
         expect(ids).not.toContain("hermes-qqbot-1");
 
@@ -472,7 +624,7 @@ describe("ExternalSessionAdopter", () => {
           {
             projectId: claudeAdopted.projectId,
             expectedWorkspaceRoot: "/repo/app",
-            sourceWorkspaceRoot: "/repo/app",
+            sourceWorkspaceRoot: "/repo/app/packages/ui",
             onlyProviderSessionId: "11111111-1111-4111-8111-111111111111",
           },
         ]);
@@ -549,7 +701,8 @@ describe("ExternalSessionAdopter", () => {
         expect(homeClaudeResult.domain).toBe("personal");
         expect(homeClaudeResult.projectId).toBe(personalProjectId);
         expect(harness.bootstrapped).toHaveLength(0);
-        expect(harness.personalEnsureCalls).toHaveLength(2);
+        // Non-Git Claude/Codex/Pi adoption must NOT invoke Hermes auto-configuration.
+        expect(harness.personalEnsureCalls).toHaveLength(1);
         expect(harness.importerCalls).toEqual([
           {
             projectId: personalProjectId,
@@ -584,7 +737,7 @@ describe("ExternalSessionAdopter", () => {
           },
         });
 
-        // Read-only observation adoption succeeds with readOnlyWhileRunning: true and no mutating import.
+        // Read-only observation adoption creates a real viewer shell via non-destructive importSession.
         const observed = yield* Effect.gen(function* () {
           const adopter = yield* ExternalSessionAdopter.ExternalSessionAdopter;
           return yield* adopter.adoptSession({
@@ -597,7 +750,8 @@ describe("ExternalSessionAdopter", () => {
 
         expect(observed.readOnlyWhileRunning).toBe(true);
         expect(observed.domain).toBe("coding");
-        expect(harness.acpImportCalls).toHaveLength(0);
+        expect(observed.threadId).toBe(ThreadId.make("adopted:acp-hermes:hermes-live-1"));
+        expect(harness.acpImportCalls).toHaveLength(1);
 
         // Even if caller passes running: false, live active_list blocks destructive takeover.
         const takeoverResult = yield* Effect.gen(function* () {
@@ -616,9 +770,9 @@ describe("ExternalSessionAdopter", () => {
           expect(takeoverResult.failure).toBeInstanceOf(PersonalAgentHubError);
           expect(takeoverResult.failure.code).toBe("conflict");
         }
-        expect(harness.acpImportCalls).toHaveLength(0);
+        expect(harness.acpImportCalls).toHaveLength(1);
 
-        // Claude session flagged running: true also refuses takeover and avoids mutating import.
+        // Claude session flagged running: true performs non-destructive import and flags readOnlyWhileRunning.
         const claudeObserved = yield* Effect.gen(function* () {
           const adopter = yield* ExternalSessionAdopter.ExternalSessionAdopter;
           return yield* adopter.adoptSession({
@@ -630,7 +784,14 @@ describe("ExternalSessionAdopter", () => {
         }).pipe(Effect.provide(harness.adopterLayer));
 
         expect(claudeObserved.readOnlyWhileRunning).toBe(true);
-        expect(harness.importerCalls).toHaveLength(0);
+        expect(harness.importerCalls).toEqual([
+          {
+            projectId: claudeObserved.projectId,
+            expectedWorkspaceRoot: "/repo/app",
+            sourceWorkspaceRoot: "/repo/app",
+            onlyProviderSessionId: "33333333-3333-4333-8333-333333333333",
+          },
+        ]);
 
         const claudeTakeover = yield* Effect.gen(function* () {
           const adopter = yield* ExternalSessionAdopter.ExternalSessionAdopter;
@@ -704,6 +865,43 @@ describe("ExternalSessionAdopter", () => {
           domain: "personal",
           readOnlyWhileRunning: false,
         });
+      }),
+  );
+
+  it.effect(
+    "bootstraps ~/work and persists personalAgent.projectId without Hermes when non-Git Claude session runs with unset projectId",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          gitMarkers: [],
+          savedPersonalProjectId: null,
+          homeDir: "/home/alice",
+        });
+
+        const adopted = yield* Effect.gen(function* () {
+          const adopter = yield* ExternalSessionAdopter.ExternalSessionAdopter;
+          return yield* adopter.adoptSession({
+            source: "claudeAgent",
+            sessionId: "66666666-6666-4666-8666-666666666666",
+            cwd: "/tmp/scratch-notes",
+          });
+        }).pipe(Effect.provide(harness.adopterLayer));
+
+        expect(adopted.domain).toBe("personal");
+        expect(harness.personalEnsureCalls).toHaveLength(0);
+        expect(harness.bootstrapped).toHaveLength(1);
+        expect(harness.bootstrapped[0]?.workspaceRoot).toBe("/home/alice/work");
+        expect(harness.bootstrapped[0]?.projectId).toBe(adopted.projectId);
+        expect(harness.settingsUpdates).toEqual([
+          { personalAgent: { projectId: adopted.projectId } },
+        ]);
+        expect(harness.importerCalls).toEqual([
+          {
+            projectId: adopted.projectId,
+            sourceWorkspaceRoot: "/tmp/scratch-notes",
+            onlyProviderSessionId: "66666666-6666-4666-8666-666666666666",
+          },
+        ]);
       }),
   );
 });

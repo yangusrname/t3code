@@ -1,4 +1,7 @@
+import * as NodeOS from "node:os";
+
 import {
+  type AgentSessionImportSource,
   CommandId,
   type ControlTowerAdoptSessionInput,
   type ControlTowerAdoptSessionResult,
@@ -13,6 +16,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -24,14 +28,17 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as VcsDriver from "../vcs/VcsDriver.ts";
 import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
 import * as HostTasksInspector from "./HostTasksInspector.ts";
 import * as PersonalAgentService from "./PersonalAgentService.ts";
+import { expandPersonalPath } from "./personalPathPolicy.ts";
 
 export const ALLOWED_LOCAL_HERMES_SESSION_SOURCES = new Set([
   "local",
@@ -187,6 +194,96 @@ const make = Effect.gen(function* () {
   const hostTasksOpt = yield* Effect.serviceOption(HostTasksInspector.HostTasksInspector);
   const vcsDriverOpt = yield* Effect.serviceOption(VcsDriver.VcsDriver);
   const threadManagementOpt = yield* Effect.serviceOption(ThreadManagement.ThreadManagementService);
+  const runtimesOpt = yield* Effect.serviceOption(
+    ProviderSessionRuntime.ProviderSessionRuntimeRepository,
+  );
+  const settingsServiceOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const homeDirOpt = yield* Effect.serviceOption(HostProcess.HomeDirectory);
+
+  const loadCompletedSources = Effect.fn("ExternalSessionAdopter.loadCompletedSources")(
+    function* () {
+      if (Option.isNone(runtimesOpt)) return [] as ReadonlyArray<AgentSessionImportSource>;
+      const runtimeRows = yield* runtimesOpt.value.list().pipe(Effect.orElseSucceed(() => []));
+      const completed: Array<AgentSessionImportSource> = [];
+      for (const runtime of runtimeRows) {
+        const imported = AgentSessionScanner.decodeImportedTranscriptPayload(
+          runtime.runtimePayload,
+        ).pipe(Option.flatMapNullishOr((payload) => payload.importedTranscripts));
+        if (Option.isNone(imported) || imported.value.length === 0) continue;
+        if (Option.isSome(threadManagementOpt)) {
+          const shell = yield* threadManagementOpt.value
+            .getThreadShell(runtime.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (shell === null || shell.deletedAt !== null) continue;
+        }
+        completed.push(...imported.value);
+      }
+      return completed;
+    },
+  );
+
+  const resolvePersonalProjectWithoutHermes = Effect.fn(
+    "ExternalSessionAdopter.resolvePersonalProjectWithoutHermes",
+  )(function* () {
+    const settings = Option.isSome(settingsServiceOpt)
+      ? yield* settingsServiceOpt.value.getSettings.pipe(Effect.orElseSucceed(() => null))
+      : null;
+    const homeDir = Option.isSome(homeDirOpt) ? homeDirOpt.value : NodeOS.homedir();
+    const defaultWorkspacePath = pathApi.join(homeDir, "work");
+    const rawCandidate = settings?.personalAgent.workspacePath.trim() ?? "";
+    const resolvedPath =
+      rawCandidate.length > 0
+        ? pathApi.resolve(expandPersonalPath(rawCandidate, homeDir))
+        : defaultWorkspacePath;
+
+    const persistProjectIdIfUnset = (projectId: ProjectId) =>
+      Option.isSome(settingsServiceOpt) &&
+      (settings === null || settings.personalAgent.projectId === null)
+        ? settingsServiceOpt.value
+            .updateSettings({ personalAgent: { projectId } })
+            .pipe(Effect.ignore)
+        : Effect.void;
+
+    const savedProjectId = settings?.personalAgent.projectId ?? null;
+    if (savedProjectId !== null) {
+      const existingById = yield* projects
+        .getById(savedProjectId)
+        .pipe(Effect.orElseSucceed(Option.none));
+      if (Option.isSome(existingById)) {
+        return existingById.value.id;
+      }
+    }
+
+    const existingByRoot = yield* projects
+      .getByWorkspaceRoot(resolvedPath)
+      .pipe(Effect.orElseSucceed(Option.none));
+    if (Option.isSome(existingByRoot)) {
+      yield* persistProjectIdIfUnset(existingByRoot.value.id);
+      return existingByRoot.value.id;
+    }
+
+    const uuid = yield* random.uuidV4();
+    const title = settings?.personalAgent.displayName.trim() || "Personal";
+    const bootstrapped = yield* projects
+      .bootstrap({
+        commandId: CommandId.make(`ct-adopt-personal-${uuid}`),
+        projectId: ProjectId.make(`personal-agent-${uuid}`),
+        title,
+        workspaceRoot: resolvedPath,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new PersonalAgentHubError({
+              code: "io",
+              detail: `Failed to resolve personal workspace project at '${resolvedPath}'.`,
+              cause,
+            }),
+        ),
+      );
+    yield* persistProjectIdIfUnset(bootstrapped.project.id);
+    return bootstrapped.project.id;
+  });
 
   const resolveGitRoot = Effect.fn("ExternalSessionAdopter.resolveGitRoot")(function* (
     rawCwd: string | null | undefined,
@@ -297,13 +394,23 @@ const make = Effect.gen(function* () {
     const seenIds = new Set<string>();
 
     if (Option.isSome(scanResultOpt)) {
+      const completedSources = yield* loadCompletedSources();
       for (const candidate of scanResultOpt.value.candidates) {
-        const recentOutcomes = yield* Stream.runCollect(scanner.recentThreads(candidate.path)).pipe(
-          Effect.orElseSucceed(() => []),
-        );
+        const recentOutcomes = yield* Stream.runCollect(
+          scanner.recentThreads(candidate.path, completedSources),
+        ).pipe(Effect.orElseSucceed(() => []));
         for (const outcome of recentOutcomes) {
           if (outcome._tag !== "Importable") continue;
           const thread = outcome.thread;
+          const deterministicThreadId = ThreadId.make(
+            `import:${thread.providerInstanceId}:${thread.providerSessionId}`,
+          );
+          if (Option.isSome(threadManagementOpt)) {
+            const existingShell = yield* threadManagementOpt.value
+              .getThreadShell(deterministicThreadId)
+              .pipe(Effect.orElseSucceed(() => null));
+            if (existingShell !== null && existingShell.deletedAt === null) continue;
+          }
           const itemId = `${thread.source}:${thread.providerInstanceId}:${thread.providerSessionId}`;
           if (seenIds.has(itemId)) continue;
           seenIds.add(itemId);
@@ -518,7 +625,7 @@ const make = Effect.gen(function* () {
           );
         projectId = bootstrapped.project.id;
       }
-    } else {
+    } else if (input.source === "hermes") {
       const ensured = yield* personalAgent
         .ensureWorkspaceAndProvider({
           ...(input.profileId !== undefined ? { profileId: input.profileId } : {}),
@@ -536,6 +643,8 @@ const make = Effect.gen(function* () {
         );
       projectId = ensured.projectId;
       personalProviderInstanceId = ensured.providerInstanceId;
+    } else {
+      projectId = yield* resolvePersonalProjectWithoutHermes();
     }
 
     if (input.source === "hermes") {
@@ -558,19 +667,6 @@ const make = Effect.gen(function* () {
           projectId,
           domain,
           readOnlyWhileRunning: isRunning,
-        };
-      }
-
-      if (isRunning) {
-        return {
-          threadId: AcpRegistrySessions.importedThreadId({
-            driver: ACP_REGISTRY_DRIVER,
-            instanceId,
-            sessionId: input.sessionId,
-          }),
-          projectId,
-          domain,
-          readOnlyWhileRunning: true,
         };
       }
 
@@ -597,24 +693,15 @@ const make = Effect.gen(function* () {
         threadId: imported.threadId,
         projectId,
         domain,
-        readOnlyWhileRunning: false,
+        readOnlyWhileRunning: isRunning,
       };
     }
 
     const providerInstanceId = input.providerInstanceId ?? ProviderInstanceId.make(input.source);
     const threadId = ThreadId.make(`import:${providerInstanceId}:${input.sessionId}`);
 
-    if (isRunning) {
-      return {
-        threadId,
-        projectId,
-        domain,
-        readOnlyWhileRunning: true,
-      };
-    }
-
     const normalizedCwd = asOptionalString(input.cwd);
-    const sourceWorkspaceRoot = gitRoot ?? normalizedCwd;
+    const sourceWorkspaceRoot = normalizedCwd ?? gitRoot ?? undefined;
     const importResult = yield* importer
       .importRecentAgentThreads({
         projectId,
@@ -649,7 +736,7 @@ const make = Effect.gen(function* () {
         threadId: existingShell.id,
         projectId: existingShell.projectId,
         domain,
-        readOnlyWhileRunning: false,
+        readOnlyWhileRunning: isRunning,
       };
     }
 
@@ -657,7 +744,7 @@ const make = Effect.gen(function* () {
       threadId,
       projectId,
       domain,
-      readOnlyWhileRunning: false,
+      readOnlyWhileRunning: isRunning,
     };
   });
 
