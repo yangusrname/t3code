@@ -481,7 +481,7 @@ export function refreshPushRegistration(): Promise<boolean> {
   return running;
 }
 
-/** Updates this device's relay registration with the new Live Activity preference immediately. */
+/** Updates this device's push registration with the new Live Activity preference immediately. */
 export async function updateLiveActivityRegistrationPreference(enabled: boolean): Promise<void> {
   liveActivitiesOverride = enabled;
   acceptedSignature = null;
@@ -490,17 +490,16 @@ export async function updateLiveActivityRegistrationPreference(enabled: boolean)
       await t3Platform().endAllAgentLiveActivities();
     } catch {}
   }
-  if (session === null) return;
+  if (session === null) {
+    if (lastDirectPushEnvironmentIds.length > 0) {
+      await syncDirectPushEnvironments(lastDirectPushEnvironmentIds);
+    }
+    return;
+  }
   await registerInOrder(enabled);
   if (enabled) {
     void reconcileAgentActivityAndLiveActivities().catch(() => undefined);
   }
-}
-
-/** Reads a fresh Clerk relay token from the active T3 Connect session, or null when signed out. */
-export async function readPushSessionClerkToken(): Promise<string | null> {
-  if (session === null) return null;
-  return session.readClerkToken().catch(() => null);
 }
 
 /** Follows the T3 Connect session: registers on sign-in, stops on sign-out. */
@@ -606,6 +605,19 @@ export async function syncDirectPushEnvironments(
   const appVersion = build.version || null;
   const label = build.deviceName.trim() || null;
   const ongoingEnabled = isLiveActivitiesEnabled();
+
+  if (Platform.OS === "android") {
+    try {
+      t3Platform().configureAndroidAgentNotifications(
+        deviceId,
+        "direct",
+        appUrlScheme(build.bundleId),
+        ongoingEnabled,
+      );
+    } catch {
+      // Non-fatal in headless test environments.
+    }
+  }
 
   for (const environmentId of environmentIds) {
     const signature = `${deviceId}:${pushToken}:${ongoingEnabled ? "1" : "0"}`;

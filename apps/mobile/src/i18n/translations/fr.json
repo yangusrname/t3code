@@ -2319,6 +2319,8 @@
   "67fd501fd7aa6a46": "Le code QR scanné n’a pas été reconnu.",
   "43f4881f5172b3f8": "Touchez pour scanner",
   "c7cdc09400dfe9c4": ["Bienvenue sur ", ["product"]],
+  "336c31f7fbbe1971": "Pair directly with your self-hosted server to get started.",
+  "644a2eecc6f506aa": "Connect to Server",
   "c6dc5a0c83a29571": "Une seule connexion suffit pour accéder à tous vos ordinateurs.",
   "7359ca37864018a9": "Se connecter en local",
   "099277a4acd415fa": "Associez un appareil avec un code QR ou une adresse",
@@ -2327,9 +2329,9 @@
   "be83fe1c42b81898": "Ou saisissez l’adresse et le code",
   "85a52700c61c0ced": "Adresse",
   "0c883e0c85fa0dc2": "Code",
+  "a3bcd95cadddb423": "Pairing code or personal token",
   "1beaf4a85c14844b": "Code d’appairage",
   "db241d2806290873": "Pour les machines de votre réseau local ou de votre tailnet. La machine garde ses propres identifiants de fournisseur.",
-  "28bf693bf7f84961": "Ou utilisez le relais géré",
   "52e33943213027a8": ["Se connecter à ", ["product"]],
   "80015361e96c9fa9": "Système",
   "16f6b88e3730bacf": "Clair",
@@ -2538,11 +2540,6 @@
     ["product"],
     " pour que le relais puisse les envoyer sur cet appareil."
   ],
-  "1524b16882194d73": [
-    "Les notifications nécessitent ",
-    ["product"],
-    " pour que le relais puisse les envoyer sur cet appareil."
-  ],
   "3b3b00b87a721ef5": "Notifications désactivées",
   "dfe4a75c3fdd310a": "Les notifications ont été refusées pour cette app. Ouvrez les Réglages pour les activer.",
   "b06180a9433ec7bc": "Notifications indisponibles",
@@ -2584,6 +2581,7 @@
   ],
   "63b1d0d5fac389c6": "Live Activities indisponibles",
   "afe11ecd36dac56f": "Impossible d’activer les mises à jour de l’activité des agents.",
+  "8993596eb72f9d12": "Check that FCM is configured on the server and this device is registered.",
   "d54834c9ff78cc32": "Impossible de désactiver les mises à jour de l’activité des agents.",
   "8550992440d452e9": "Live Updates des agents",
   "6d63f6013a39f986": "Activité en cours des agents",
@@ -2592,7 +2590,7 @@
   "abc04b5094bd38d5": "Afficher les agents en cours et les approbations en attente sur l’écran verrouillé et Dynamic Island",
   "1d8d992f311ad550": "Activité des agents",
   "4bc673fc6e560b1e": "Notifications de l’appareil",
-  "cf478ef4da4e52df": "Approbations, questions et travail terminé de tous les environnements de votre compte",
+  "df72685eab4d940a": "Approvals, questions and finished work, delivered directly from your servers",
   "e23d70029f516309": "Désactiver la préférence Live Activity",
   "3282ec1a1be28f04": "Paramètres des Live Updates",
   "e9d767f444ae7a87": "Impossible d’ouvrir les Réglages",
@@ -2601,11 +2599,7 @@
     ["product"],
     ", puis activez les Live Updates dans Notifications."
   ],
-  "cd3f4759866a714c": [
-    "Connectez-vous à ",
-    ["product"],
-    " pour recevoir des notifications sur cet appareil."
-  ],
+  "d48ad9a2390a2208": "Connect to a server to check direct push status and send a test notification.",
   "6ed1f6ebea9e3f63": "Envoyer le message",
   "8470a9e904d9ecd6": [
     ["returnKey"],
@@ -3104,6 +3098,9 @@
   "7ad97e99a67c320a": "restaurer",
   "dbe4d4294fc7cffa": "désarchiver",
   "851798a4c85015c2": "Vérification",
+  "15166c1be00d83be": "Unavailable",
+  "66f75811275ca605": [["count"], " device(s)"],
+  "c16f481e1191c36c": "Tap to send test push",
   "776b57ff6b80a04d": "Rechercher dans les paramètres",
   "a2e7c3bdcb180f43": ["Aucun paramètre ne correspond à « ", ["query"], " »."],
   "92d06a062c5b5236": "Ajouter un environnement",

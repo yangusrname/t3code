@@ -1,21 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { DirectPushStatus, EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
-import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
-import { environmentCatalog } from "../../state/environments.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 import {
   preferencesAtom,
   preferencesLoadedAtom,
   savePreferences,
 } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { GroupedSection } from "../../ui/Grouped.tsx";
+import { serverEnvironment } from "../../state/server.ts";
+import { connectedEnvironmentIdsAtom } from "../../state/threadList.ts";
+import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { showAlert } from "../../ui/uikit.ts";
 import {
   applyLiveActivityUpdatesPreference,
@@ -23,14 +26,11 @@ import {
 } from "../notifications/liveActivityPreferences.ts";
 import {
   type NotificationPermission,
-  pushRegistrationAtom,
   readNotificationPermission,
-  readPushSessionClerkToken,
-  refreshPushRegistration,
   requestNotificationPermission,
+  syncDirectPushEnvironments,
 } from "../notifications/pushRegistration.ts";
 import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 async function alertOpenSettings(title: string, message: string): Promise<void> {
   const buttons = [
@@ -51,25 +51,63 @@ function isAndroidLiveUpdateSettingsSupported(): boolean {
   }
 }
 
-/** Settings → Notifications: Device Notifications and iOS Live Activities / Android Live Updates. */
+type DirectPushEnvState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready"; readonly status: DirectPushStatus }
+  | { readonly kind: "error"; readonly message: string };
+
+/** Settings → Notifications: OS permission, agent activity, and per-environment Direct Push. */
 export function NotificationsScreen() {
   const m = useMessages();
-  const account = useAtomValue(cloudAccountAtom);
-  const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
-  const registration = useAtomValue(pushRegistrationAtom);
   const preferences = useAtomValue(preferencesAtom);
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
-  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [permission, setPermission] = useState<NotificationPermission | "checking">("checking");
   const [requesting, setRequesting] = useState(false);
   const [liveActivityUpdating, setLiveActivityUpdating] = useState(false);
   const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
+  const [pushStatuses, setPushStatuses] = useState<ReadonlyMap<EnvironmentId, DirectPushEnvState>>(
+    () => new Map(),
+  );
+  const [sendingTestId, setSendingTestId] = useState<EnvironmentId | null>(null);
   const liveActivityWriteInFlight = useRef(false);
+  const mountedRef = useRef(true);
 
   const isAndroid = Platform.OS === "android";
   const supportsAndroidLiveUpdateSettings = isAndroidLiveUpdateSettingsSupported();
-  const isSignedIn = account !== null;
-  const environmentCount = catalog.entries.size;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadPushStatuses = useCallback((ids: ReadonlyArray<EnvironmentId>) => {
+    for (const environmentId of ids) {
+      void runAtomCommand(
+        appAtomRegistry,
+        serverEnvironment.getDirectPushStatus,
+        { environmentId, input: {} },
+        { reportFailure: false },
+      ).then((result) => {
+        if (!mountedRef.current) return;
+        setPushStatuses((prev) => {
+          const next = new Map(prev);
+          if (result._tag === "Success") {
+            next.set(environmentId, { kind: "ready", status: result.value });
+          } else {
+            next.set(environmentId, {
+              kind: "error",
+              message: mNow(msg("Could not load direct push status.")),
+            });
+          }
+          return next;
+        });
+      });
+    }
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -87,29 +125,12 @@ export function NotificationsScreen() {
     };
   }, []);
 
-  const promptSignInForLiveActivities = async () => {
-    const choice = await showAlert(
-      mNow(msg`Sign in to ${{ product: "T3 Connect" }}`),
-      mNow(
-        msg`Live Activity updates require ${{ product: "T3 Connect" }} so relay can deliver updates to this device.`,
-      ),
-      [{ title: mNow(msg("Cancel")), style: "cancel" }, { title: mNow(msg("Continue")) }],
-    );
-    if (choice === 1) openAccount();
-  };
+  useEffect(() => {
+    if (connectedIds.length === 0) return;
+    loadPushStatuses(connectedIds);
+  }, [connectedIds, loadPushStatuses]);
 
   const enableNotifications = async () => {
-    if (!isSignedIn) {
-      const choice = await showAlert(
-        mNow(msg`Sign in to ${{ product: "T3 Connect" }}`),
-        mNow(
-          msg`Notifications require ${{ product: "T3 Connect" }} so the relay can deliver them to this device.`,
-        ),
-        [{ title: mNow(msg("Cancel")), style: "cancel" }, { title: mNow(msg("Continue")) }],
-      );
-      if (choice === 1) openAccount();
-      return;
-    }
     if (permission === "denied") {
       await alertOpenSettings(
         mNow(msg("Notifications disabled")),
@@ -135,14 +156,9 @@ export function NotificationsScreen() {
       );
       return;
     }
-    const { status, withPushToken } = appAtomRegistry.get(pushRegistrationAtom);
-    if (next === "granted" && !(status === "registered" && withPushToken)) {
-      void showAlert(
-        mNow(msg("Couldn't finish enabling notifications")),
-        mNow(
-          msg`Notification access was granted, but this device could not be registered with ${{ product: "T3 Connect" }}. Notifications will start once registration succeeds.`,
-        ),
-      );
+    if (next === "granted" && connectedIds.length > 0) {
+      await syncDirectPushEnvironments(connectedIds).catch(() => undefined);
+      loadPushStatuses(connectedIds);
     }
   };
 
@@ -160,16 +176,7 @@ export function NotificationsScreen() {
   const onOnlyWhenNeededChange = async (notificationsOnlyWhenNeeded: boolean) => {
     setSavingOnlyWhenNeeded(true);
     try {
-      // The switch reads memory, so the relay follows it even if the file write fails.
       await savePreferences({ notificationsOnlyWhenNeeded }).catch(() => undefined);
-      if (!(await refreshPushRegistration())) {
-        void showAlert(
-          mNow(msg("Couldn't update notifications")),
-          mNow(
-            msg`Your choice is saved, but this device could not reach ${{ product: "T3 Connect" }}. It will apply the next time you open the app.`,
-          ),
-        );
-      }
     } finally {
       setSavingOnlyWhenNeeded(false);
     }
@@ -177,10 +184,6 @@ export function NotificationsScreen() {
 
   const onLiveActivitiesChange = async (enabled: boolean) => {
     if (liveActivityWriteInFlight.current) return;
-    if (enabled && !isSignedIn) {
-      await promptSignInForLiveActivities();
-      return;
-    }
 
     liveActivityWriteInFlight.current = true;
     setLiveActivityUpdating(true);
@@ -204,17 +207,16 @@ export function NotificationsScreen() {
         }
       }
 
-      const clerkToken = isSignedIn ? await readPushSessionClerkToken() : null;
-      if (enabled && !clerkToken) {
-        await promptSignInForLiveActivities();
-        return;
-      }
-
       const { someUnsupported } = await applyLiveActivityUpdatesPreference({
         enabled,
         previousEnabled: preferences.liveActivitiesEnabled,
-        clerkToken,
+        clerkToken: null,
       });
+
+      if (connectedIds.length > 0) {
+        await syncDirectPushEnvironments(connectedIds).catch(() => undefined);
+        loadPushStatuses(connectedIds);
+      }
 
       if (someUnsupported) {
         void showAlert(
@@ -225,28 +227,6 @@ export function NotificationsScreen() {
             ),
           ),
         );
-      } else if (enabled) {
-        if (appAtomRegistry.get(pushRegistrationAtom).status === "registered") {
-          void showAlert(
-            isAndroid
-              ? mNow(msg("Ongoing activity enabled"))
-              : mNow(msg("Live Activities enabled")),
-            environmentCount > 0
-              ? mNow(msg("Agent activity updates are enabled for eligible environments."))
-              : mNow(
-                  msg(
-                    "Agent activity updates are enabled. Add an environment to start receiving updates.",
-                  ),
-                ),
-          );
-        } else {
-          void showAlert(
-            mNow(msg("Couldn't finish enabling activity updates")),
-            mNow(
-              msg`This device could not be registered with ${{ product: "T3 Connect" }}, so activity updates won't appear yet. They'll start once registration succeeds.`,
-            ),
-          );
-        }
       }
     } catch (error) {
       if (isLiveActivityEnvironmentUpdateError(error)) {
@@ -272,8 +252,31 @@ export function NotificationsScreen() {
     }
   };
 
-  const notificationsReady = registration.status === "registered" && registration.withPushToken;
-  const deviceRegistered = registration.status === "registered";
+  const sendTestPush = async (environmentId: EnvironmentId) => {
+    if (sendingTestId !== null) return;
+    setSendingTestId(environmentId);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.sendDirectPushTest,
+      { environmentId, input: {} },
+      { reportFailure: false },
+    );
+    if (!mountedRef.current) return;
+    setSendingTestId(null);
+    if (result._tag !== "Success") {
+      void showAlert(
+        mNow(msg("Could not send test push.")),
+        mNow(msg("Check that FCM is configured on the server and this device is registered.")),
+      );
+      return;
+    }
+    void showAlert(
+      mNow(msg("Test push sent")),
+      mNow(msg`Sent to ${{ count: result.value.sent }} device(s).`),
+    );
+    loadPushStatuses(connectedIds);
+  };
+
   const liveActivityTitle = isAndroid
     ? supportsAndroidLiveUpdateSettings
       ? m(msg("Agent Live Updates"))
@@ -282,12 +285,9 @@ export function NotificationsScreen() {
   const liveActivityDescription = isAndroid
     ? m(msg("Show running agents and pending approvals in an ongoing notification"))
     : m(msg("Show running agents and pending approvals on the Lock Screen and Dynamic Island"));
-  const liveActivityChecked =
-    !accountLoaded || !preferencesLoaded
-      ? null
-      : isSignedIn &&
-        (preferences.liveActivitiesEnabled || liveActivityUpdating) &&
-        deviceRegistered;
+  const liveActivityChecked = !preferencesLoaded
+    ? null
+    : (preferences.liveActivitiesEnabled || liveActivityUpdating) && permission === "granted";
 
   return (
     <SettingsPage>
@@ -295,10 +295,10 @@ export function NotificationsScreen() {
         <ToggleRow
           title={m(msg("Device Notifications"))}
           description={m(
-            msg("Approvals, questions and finished work, from every environment on your account"),
+            msg("Approvals, questions and finished work, delivered directly from your servers"),
           )}
-          value={permission === "checking" ? null : permission === "granted" && notificationsReady}
-          disabled={!accountLoaded || requesting}
+          value={permission === "checking" ? null : permission === "granted"}
+          disabled={requesting}
           onChange={onNotificationsChange}
         />
         <ToggleRow
@@ -312,21 +312,9 @@ export function NotificationsScreen() {
           title={liveActivityTitle}
           description={liveActivityDescription}
           value={liveActivityChecked}
-          disabled={!accountLoaded || !preferencesLoaded || liveActivityUpdating}
+          disabled={!preferencesLoaded || liveActivityUpdating}
           onChange={(value) => void onLiveActivitiesChange(value)}
         />
-        {/* The switch reads off until this device registers, so it cannot turn a saved preference off. */}
-        {(!isSignedIn || !deviceRegistered) &&
-        accountLoaded &&
-        preferencesLoaded &&
-        preferences.liveActivitiesEnabled ? (
-          <ActionRow
-            icon="bolt.circle"
-            title={m(msg("Turn off Live Activity preference"))}
-            disabled={liveActivityUpdating}
-            onPress={() => void onLiveActivitiesChange(false)}
-          />
-        ) : null}
         {supportsAndroidLiveUpdateSettings ? (
           <ActionRow
             icon="bolt.circle"
@@ -344,11 +332,46 @@ export function NotificationsScreen() {
           />
         ) : null}
       </GroupedSection>
-      {!isSignedIn && accountLoaded ? (
+      {connectedIds.length === 0 ? (
         <Note>
-          {m(msg`Sign in to ${{ product: "T3 Connect" }} to receive notifications on this device.`)}
+          {m(msg("Connect to a server to check direct push status and send a test notification."))}
         </Note>
-      ) : null}
+      ) : (
+        <GroupedSection title={m(msg("Direct push"))}>
+          {connectedIds.map((environmentId) => {
+            const label =
+              presentations.get(environmentId)?.entry.target.label ?? String(environmentId);
+            const state = pushStatuses.get(environmentId) ?? { kind: "loading" as const };
+            const detail =
+              state.kind === "loading"
+                ? m(msg("Checking"))
+                : state.kind === "error"
+                  ? m(msg("Unavailable"))
+                  : state.status.configured
+                    ? m(msg`${{ count: state.status.deviceCount }} device(s)`)
+                    : m(msg("Not configured"));
+            const canTest = state.kind === "ready" && state.status.configured;
+            const subtitle =
+              state.kind === "error"
+                ? state.message
+                : canTest
+                  ? m(msg("Tap to send test push"))
+                  : null;
+            return (
+              <GroupedRow
+                key={environmentId}
+                icon="bell.badge"
+                title={label}
+                detail={sendingTestId === environmentId ? m(msg("Sending…")) : detail}
+                {...(subtitle === null ? {} : { subtitle })}
+                {...(canTest && sendingTestId === null
+                  ? { onPress: () => void sendTestPush(environmentId) }
+                  : {})}
+              />
+            );
+          })}
+        </GroupedSection>
+      )}
     </SettingsPage>
   );
 }
