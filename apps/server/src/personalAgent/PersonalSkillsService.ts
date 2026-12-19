@@ -1,4 +1,5 @@
 import {
+  type HermesGatewayError,
   type PersonalAgentProfileInput,
   PersonalAgentHubError,
   type PersonalSkillDetail,
@@ -209,6 +210,14 @@ export function parseSkillHubSearchOutput(stdout: string): ReadonlyArray<Persona
 
 const isPersonalAgentHubError = Schema.is(PersonalAgentHubError);
 const encodeUnknownJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+function isGatewayUnavailableError(error: HermesGatewayError): boolean {
+  return (
+    error.code === "offline" ||
+    error.detail.includes("4001") ||
+    error.detail.includes("runtime_draining")
+  );
+}
 
 function toIoError(detail: string, cause: unknown): PersonalAgentHubError {
   return isPersonalAgentHubError(cause)
@@ -778,15 +787,12 @@ const make = Effect.gen(function* () {
         ? settings.disabledSkills
         : [...settings.disabledSkills, skillName];
 
-    yield* settingsService
-      .updateSettings({ disabledSkills: nextDisabled })
-      .pipe(Effect.mapError((cause) => toIoError("Failed to update disabled skills.", cause)));
-
+    const normalizedProfileId = resolvedProfile.normalizedProfileId;
     const gatewayStatus = yield* bridge.getStatus();
+    let syncedViaGateway = false;
     if (gatewayStatus === "connected") {
-      const normalizedProfileId = resolvedProfile.normalizedProfileId;
       // Keep profileId off httpJson options so session-ticket mints with the primary profile.
-      yield* bridge
+      syncedViaGateway = yield* bridge
         .httpJson({
           method: "PUT",
           path: `/api/skills/toggle${profileQuerySuffix(normalizedProfileId)}`,
@@ -796,7 +802,21 @@ const make = Effect.gen(function* () {
             ...(normalizedProfileId !== undefined ? { profile: normalizedProfileId } : {}),
           },
         })
-        .pipe(Effect.andThen(reloadGatewaySessionsForProfile(normalizedProfileId)), Effect.ignore);
+        .pipe(
+          Effect.as(true),
+          Effect.catchIf(isGatewayUnavailableError, () => Effect.succeed(false)),
+          Effect.mapError((cause) =>
+            toIoError(`Failed to toggle skill '${skillName}' on Hermes gateway.`, cause),
+          ),
+        );
+    }
+
+    yield* settingsService
+      .updateSettings({ disabledSkills: nextDisabled })
+      .pipe(Effect.mapError((cause) => toIoError("Failed to update disabled skills.", cause)));
+
+    if (syncedViaGateway) {
+      yield* reloadGatewaySessionsForProfile(normalizedProfileId).pipe(Effect.ignore);
     }
 
     return yield* listSkills(

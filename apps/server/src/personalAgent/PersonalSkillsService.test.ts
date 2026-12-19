@@ -536,4 +536,64 @@ describe("PersonalSkillsService", () => {
         ]);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "toggleSkill propagates gateway HTTP 4xx/5xx errors without mutating settings.disabledSkills",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-skills-err-base-" });
+        const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-skills-err-home-" });
+        const skillDir = path.join(homeDir, ".hermes", "skills", "research", "deep-dive");
+        yield* fs.makeDirectory(skillDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(skillDir, "SKILL.md"),
+          "---\nname: deep-dive\ndescription: Deep research skill.\n---\n# Deep Dive\n",
+        );
+
+        const wsCalls: Array<string> = [];
+        const outcome = yield* Effect.gen(function* () {
+          const service = yield* PersonalSkillsService.PersonalSkillsService;
+          const settingsService = yield* ServerSettings.ServerSettingsService;
+          const err = yield* service
+            .toggleSkill({
+              id: "hermes:research/deep-dive",
+              enabled: false,
+            })
+            .pipe(Effect.flip);
+          const settings = yield* settingsService.getSettings;
+          return { err, disabledSkills: settings.disabledSkills };
+        }).pipe(
+          Effect.provide(
+            makeSkillsTestLayer({
+              baseDir,
+              homeDir,
+              gatewayStatus: "connected",
+              httpJson: (input) => {
+                if (input.method === "GET" && input.path.startsWith("/api/skills")) {
+                  return Effect.succeed([]);
+                }
+                return Effect.fail(
+                  new HermesGatewayError({
+                    code: "http",
+                    status: 500,
+                    detail: "Failed to persist disabled skills on Hermes gateway.",
+                  }),
+                );
+              },
+              wsRpc: (method) => {
+                wsCalls.push(method);
+                return Effect.succeed({});
+              },
+            }),
+          ),
+        );
+
+        expect(outcome.err.code).toBe("io");
+        expect(outcome.err.detail).toContain("deep-dive");
+        expect(outcome.disabledSkills).toEqual([]);
+        expect(wsCalls).toEqual([]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

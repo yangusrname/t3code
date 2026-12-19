@@ -47,6 +47,7 @@ import * as DirectPushService from "../push/DirectPushService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
+import * as PersonalAgentService from "./PersonalAgentService.ts";
 import { normalizeHermesProfileId, resolveProfileHermesHome } from "./personalPathPolicy.ts";
 
 const MAX_BRIEFING_THREADS = 20;
@@ -364,6 +365,7 @@ const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
   const acpSessions = yield* AcpRegistrySessions.AcpRegistrySessions;
+  const personalAgent = yield* PersonalAgentService.PersonalAgentService;
   const directPush = yield* DirectPushService.DirectPushService;
   const fileSystem = yield* FileSystem.FileSystem;
   const pathApi = yield* Path.Path;
@@ -372,6 +374,7 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const random = yield* SecureRandom.SecureRandom;
   const jobsLock = Semaphore.makeUnsafe(1);
+  const initializedInboxProfiles = new Set<string>();
   const seenUnreadInboxIds = new Set<string>();
 
   const resolveHermesProfile = (profileId?: string) =>
@@ -981,8 +984,10 @@ const make = Effect.gen(function* () {
     normalizedProfileId: string | undefined,
     items: ReadonlyArray<PersonalInboxItem>,
   ) {
-    if (seenUnreadInboxIds.size > MAX_SEEN_INBOX_IDS) {
-      seenUnreadInboxIds.clear();
+    const profileKey = normalizedProfileId ?? "default";
+    const isInitialSeed = !initializedInboxProfiles.has(profileKey);
+    if (isInitialSeed) {
+      initializedInboxProfiles.add(profileKey);
     }
     for (const item of items) {
       const key = inboxSeenKey(normalizedProfileId, item.sessionId);
@@ -991,7 +996,14 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (seenUnreadInboxIds.has(key)) continue;
+      if (seenUnreadInboxIds.size >= MAX_SEEN_INBOX_IDS) {
+        const oldest = seenUnreadInboxIds.values().next().value;
+        if (oldest !== undefined) {
+          seenUnreadInboxIds.delete(oldest);
+        }
+      }
       seenUnreadInboxIds.add(key);
+      if (isInitialSeed) continue;
       yield* directPush
         .sendAlert({
           title: item.jobName.trim().length > 0 ? item.jobName : "Hermes Inbox",
@@ -1077,14 +1089,68 @@ const make = Effect.gen(function* () {
       });
     }
     const settings = yield* readSettings;
-    const projectId = settings.personalAgent.projectId;
-    if (projectId === null) {
+    let projectId = settings.personalAgent.projectId;
+    let instanceId = selectInstanceIdForProfile(settings, normalizedProfileId);
+    const targetInstance = settings.providerInstances[instanceId];
+    const needsEnsure =
+      projectId === null ||
+      !isHermesProviderInstance(targetInstance) ||
+      (normalizedProfileId !== undefined &&
+        instanceId !== ProviderInstanceId.make(`acp-hermes-${normalizedProfileId}`));
+
+    if (needsEnsure) {
+      const ensured = yield* personalAgent
+        .ensure({
+          autoConfigureHermes: true,
+          ...(normalizedProfileId !== undefined ? { profileId: normalizedProfileId } : {}),
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            toIoError("Failed to prepare personal agent project for inbox continuation.", cause),
+          ),
+        );
+      projectId = ensured.projectId;
+      instanceId = ensured.providerInstanceId;
+    }
+
+    // Validate ACP project/instance importability before session.resume/prompt.submit irreversibly
+    // converts the finished cron inbox run into an interactive gui session.
+    yield* acpSessions
+      .project(projectId!)
+      .pipe(
+        Effect.mapError((cause) =>
+          toIoError(`Personal agent project '${projectId}' is unavailable for import.`, cause),
+        ),
+      );
+    const { instance } = yield* acpSessions
+      .sessionManager(instanceId)
+      .pipe(
+        Effect.mapError((cause) =>
+          toIoError(`Provider instance '${instanceId}' cannot import inbox sessions.`, cause),
+        ),
+      );
+    const providerSnapshot = yield* instance.snapshot.getSnapshot;
+    if (
+      providerSnapshot.nativeSessions?.canLoad !== true &&
+      providerSnapshot.nativeSessions?.canResume !== true
+    ) {
       return yield* new PersonalAgentHubError({
-        code: "invalid_input",
-        detail: "No personal agent project is configured.",
+        code: "unsupported",
+        detail: "The ACP agent cannot load or resume native sessions.",
       });
     }
-    const instanceId = selectInstanceIdForProfile(settings, normalizedProfileId);
+
+    const existingOwner = yield* acpSessions
+      .findOwner({
+        driver: instance.driverKind,
+        instanceId,
+        sessionId: input.sessionId,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          toIoError(`Failed to inspect ownership of inbox session '${input.sessionId}'.`, cause),
+        ),
+      );
 
     // Subscribe first so prompt.submit passes SUBSCRIPTION_REQUIRED and triggers continue_if_inbox.
     yield* bridge
@@ -1115,9 +1181,13 @@ const make = Effect.gen(function* () {
 
     seenUnreadInboxIds.delete(inboxSeenKey(normalizedProfileId, input.sessionId));
 
+    if (existingOwner !== null) {
+      return { threadId: existingOwner } satisfies PersonalInboxContinueResult;
+    }
+
     const imported = yield* acpSessions
       .importSession({
-        projectId,
+        projectId: projectId!,
         instanceId,
         sessionId: input.sessionId,
         title: "Inbox Follow-up",
