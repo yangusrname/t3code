@@ -415,7 +415,12 @@ export function HermesRoomScreen() {
                     >
                       <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                         <Text fontSize={12} fontWeight="semibold" color={theme.foreground}>
-                          {event.sender}
+                          {event.sender ??
+                            (isUser
+                              ? m(msg("You"))
+                              : event.role === "system"
+                                ? m(msg("System"))
+                                : m(msg("Agent")))}
                         </Text>
                         {event.handle !== null && !isUser ? (
                           <Text fontSize={11} color={theme.muted}>

@@ -51,7 +51,7 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { sortInboxItems } from "./hermesRoom.logic";
+import { normalizeRoomTimestampMs, sortInboxItems } from "./hermesRoom.logic";
 import { formatPersonalIsoTimestamp, formatPersonalTimestamp } from "./personalAgentHub.logic";
 
 interface CronFormState {
@@ -622,7 +622,9 @@ export function PersonalAutomationsTab({
         ) : (
           <div className="space-y-3">
             {inboxItems.map((item) => {
-              const deliveredLabel = formatPersonalTimestamp(item.deliveredAt);
+              const deliveredMs = normalizeRoomTimestampMs(item.deliveredAt);
+              const deliveredLabel =
+                deliveredMs !== null ? formatPersonalTimestamp(deliveredMs) : "";
               const draft = replyDrafts[item.sessionId] ?? "";
               const isMarking = busyInboxId === item.sessionId;
               const isContinuing = continuingInboxId === item.sessionId;

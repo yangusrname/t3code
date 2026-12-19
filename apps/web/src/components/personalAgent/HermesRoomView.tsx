@@ -409,7 +409,7 @@ export function HermesRoomView({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-foreground">
-                            {event.sender}
+                            {event.sender ?? (isUser ? gt`You` : isSystem ? gt`System` : gt`Agent`)}
                           </span>
                           {event.handle && !isUser ? (
                             <span className="font-mono text-2xs text-muted-foreground">

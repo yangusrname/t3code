@@ -111,6 +111,27 @@ describe("normalizeRoomTimelineEvent", () => {
       text: "Found 3 relevant PRs.",
     });
   });
+
+  it("returns null sender when no explicit sender or handle exists", () => {
+    const event = normalizeRoomTimelineEvent(
+      {
+        id: "msg-2",
+        seq: 9,
+        role: "user",
+        text: "Hello room",
+      },
+      3,
+    );
+    expect(event).toMatchObject({
+      kind: "message",
+      id: "msg-2",
+      seq: 9,
+      role: "user",
+      sender: null,
+      handle: null,
+      text: "Hello room",
+    });
+  });
 });
 
 describe("insertProfileMention", () => {

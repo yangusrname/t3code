@@ -7,7 +7,7 @@ import type {
   PersonalBriefingItem,
   PersonalInboxItem,
 } from "@t3tools/contracts";
-import { sortInboxItems } from "@t3tools/shared/hermesRoom";
+import { normalizeRoomTimestampMs, sortInboxItems } from "@t3tools/shared/hermesRoom";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -247,6 +247,7 @@ export function PersonalAgentAutomationsTab(props: {
   const [busyInboxId, setBusyInboxId] = useState<string | null>(null);
   const [continuingInboxId, setContinuingInboxId] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [replyRevisions, setReplyRevisions] = useState<Readonly<Record<string, number>>>({});
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () => {
@@ -369,6 +370,10 @@ export function PersonalAgentAutomationsTab(props: {
       }
       impactHaptic();
       setReplyDrafts((current) => ({ ...current, [item.sessionId]: "" }));
+      setReplyRevisions((current) => ({
+        ...current,
+        [item.sessionId]: (current[item.sessionId] ?? 0) + 1,
+      }));
       appAtomRegistry.refresh(inboxAtom);
       navigation.push("Thread", {
         environmentId: props.environmentId,
@@ -491,7 +496,11 @@ export function PersonalAgentAutomationsTab(props: {
             </View>
           ) : (
             inboxItems.map((item, index) => {
-              const deliveredText = formatHubTimestamp(new Date(item.deliveredAt).toISOString());
+              const deliveredMs = normalizeRoomTimestampMs(item.deliveredAt);
+              const deliveredText =
+                deliveredMs !== null
+                  ? formatHubTimestamp(new Date(deliveredMs).toISOString())
+                  : null;
               const draft = replyDrafts[item.sessionId] ?? "";
               const isMarking = busyInboxId === item.sessionId;
               const isContinuing = continuingInboxId === item.sessionId;
@@ -580,6 +589,7 @@ export function PersonalAgentAutomationsTab(props: {
                           style={{ background: theme.inputBackground, cornerRadius: 10 }}
                         >
                           <TextInput
+                            key={`reply-${item.sessionId}-${replyRevisions[item.sessionId] ?? 0}`}
                             defaultValue={draft}
                             placeholder={m(msg("Reply to continue…"))}
                             onTextChanged={(c) =>

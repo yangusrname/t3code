@@ -130,6 +130,12 @@ export function PersonalProfilesRoutingTab({
   const routing = routingQuery.data;
   const routingSignature = routing ? JSON.stringify(routing) : "";
   const [loadedSignature, setLoadedSignature] = useState<string>("");
+  const [loadedFormState, setLoadedFormState] = useState<{
+    readonly modelMapDefault: string;
+    readonly modelMapOptionsText: string;
+    readonly routeDefault: string;
+    readonly routesJson: string;
+  } | null>(null);
   const [modelMapDefault, setModelMapDefault] = useState<string>("");
   const [modelMapOptionsText, setModelMapOptionsText] = useState<string>("[]");
   const [routeDefault, setRouteDefault] = useState<string>("");
@@ -138,18 +144,52 @@ export function PersonalProfilesRoutingTab({
   const [newRouteName, setNewRouteName] = useState("");
   const [newRouteDescription, setNewRouteDescription] = useState("");
 
-  if (routing !== null && routingSignature !== loadedSignature) {
-    setLoadedSignature(routingSignature);
-    setModelMapDefault(routing.modelMap.default ?? "");
-    setModelMapOptionsText(safeStringifyOptions(routing.modelMap.options));
-    setRouteDefault(routing.profileRoutes.default ?? "");
-    setRouteRows(
-      routing.profileRoutes.profiles.map((entry, idx) => ({
-        key: `${entry.name}-${idx}`,
-        name: entry.name,
-        description: entry.description ?? "",
-      })),
+  const currentRoutesJson = JSON.stringify(
+    routeRows.map((row) => ({ name: row.name, description: row.description })),
+  );
+  const isRoutingDirty =
+    loadedFormState !== null &&
+    (modelMapDefault !== loadedFormState.modelMapDefault ||
+      modelMapOptionsText !== loadedFormState.modelMapOptionsText ||
+      routeDefault !== loadedFormState.routeDefault ||
+      currentRoutesJson !== loadedFormState.routesJson);
+
+  if (
+    routing !== null &&
+    routingSignature !== loadedSignature &&
+    (loadedFormState === null || !isRoutingDirty)
+  ) {
+    const nextModelMapDefault = routing.modelMap.default ?? "";
+    const nextModelMapOptionsText = safeStringifyOptions(routing.modelMap.options);
+    const nextRouteDefault = routing.profileRoutes.default ?? "";
+    const nextRows = routing.profileRoutes.profiles.map((entry, idx) => ({
+      key: `${entry.name}-${idx}`,
+      name: entry.name,
+      description: entry.description ?? "",
+    }));
+    const nextRoutesJson = JSON.stringify(
+      nextRows.map((row) => ({ name: row.name, description: row.description })),
     );
+    setLoadedSignature(routingSignature);
+    setLoadedFormState({
+      modelMapDefault: nextModelMapDefault,
+      modelMapOptionsText: nextModelMapOptionsText,
+      routeDefault: nextRouteDefault,
+      routesJson: nextRoutesJson,
+    });
+    setModelMapDefault(nextModelMapDefault);
+    setModelMapOptionsText(nextModelMapOptionsText);
+    setRouteDefault(nextRouteDefault);
+    setRouteRows(nextRows);
+  }
+
+  const routeSelectOptions: Array<string> = [];
+  const seenRouteOption = new Set<string>();
+  for (const row of routeRows) {
+    const trimmedName = row.name.trim();
+    if (!trimmedName || seenRouteOption.has(trimmedName)) continue;
+    seenRouteOption.add(trimmedName);
+    routeSelectOptions.push(trimmedName);
   }
 
   const profiles: ReadonlyArray<HermesProfileSummary> = profilesQuery.data?.profiles ?? [];
@@ -280,6 +320,12 @@ export function PersonalProfilesRoutingTab({
       return;
     }
 
+    setLoadedFormState({
+      modelMapDefault,
+      modelMapOptionsText,
+      routeDefault,
+      routesJson: currentRoutesJson,
+    });
     routingQuery.refresh();
     toastManager.add({
       type: "success",
@@ -561,9 +607,9 @@ export function PersonalProfilesRoutingTab({
                     </SelectTrigger>
                     <SelectPopup>
                       <SelectItem value="__none__">{gt`None`}</SelectItem>
-                      {routeRows.map((row) => (
-                        <SelectItem key={row.key} value={row.name}>
-                          {row.name}
+                      {routeSelectOptions.map((name) => (
+                        <SelectItem key={name} value={name}>
+                          {name}
                         </SelectItem>
                       ))}
                     </SelectPopup>

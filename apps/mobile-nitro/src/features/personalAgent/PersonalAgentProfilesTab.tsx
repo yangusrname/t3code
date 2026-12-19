@@ -74,27 +74,61 @@ export function PersonalAgentProfilesTab(props: {
 
   const routingSignature = routingData ? JSON.stringify(routingData) : "";
   const [loadedSignature, setLoadedSignature] = useState("");
+  const [loadedFormState, setLoadedFormState] = useState<{
+    readonly modelMapDefault: string;
+    readonly modelMapOptionsText: string;
+    readonly routeDefault: string;
+    readonly routesJson: string;
+  } | null>(null);
+  const [routingRevision, setRoutingRevision] = useState(0);
   const [modelMapDefault, setModelMapDefault] = useState("");
   const [modelMapOptionsText, setModelMapOptionsText] = useState("[]");
   const [routeDefault, setRouteDefault] = useState("");
   const [routeRows, setRouteRows] = useState<ReadonlyArray<EditableRouteRow>>([]);
+  const [newRouteRevision, setNewRouteRevision] = useState(0);
   const [newRouteName, setNewRouteName] = useState("");
   const [newRouteDesc, setNewRouteDesc] = useState("");
   const [savingRouting, setSavingRouting] = useState(false);
   const [routingError, setRoutingError] = useState<string | null>(null);
 
-  if (routingData !== null && routingSignature !== loadedSignature) {
-    setLoadedSignature(routingSignature);
-    setModelMapDefault(routingData.modelMap.default ?? "");
-    setModelMapOptionsText(JSON.stringify(routingData.modelMap.options, null, 2));
-    setRouteDefault(routingData.profileRoutes.default ?? "");
-    setRouteRows(
-      routingData.profileRoutes.profiles.map((entry, idx) => ({
-        key: `${entry.name}-${idx}`,
-        name: entry.name,
-        description: entry.description ?? "",
-      })),
+  const currentRoutesJson = JSON.stringify(
+    routeRows.map((row) => ({ name: row.name, description: row.description })),
+  );
+  const isRoutingDirty =
+    loadedFormState !== null &&
+    (modelMapDefault !== loadedFormState.modelMapDefault ||
+      modelMapOptionsText !== loadedFormState.modelMapOptionsText ||
+      routeDefault !== loadedFormState.routeDefault ||
+      currentRoutesJson !== loadedFormState.routesJson);
+
+  if (
+    routingData !== null &&
+    routingSignature !== loadedSignature &&
+    (loadedFormState === null || !isRoutingDirty)
+  ) {
+    const nextModelMapDefault = routingData.modelMap.default ?? "";
+    const nextModelMapOptionsText = JSON.stringify(routingData.modelMap.options, null, 2);
+    const nextRouteDefault = routingData.profileRoutes.default ?? "";
+    const nextRows = routingData.profileRoutes.profiles.map((entry, idx) => ({
+      key: `${entry.name}-${idx}`,
+      name: entry.name,
+      description: entry.description ?? "",
+    }));
+    const nextRoutesJson = JSON.stringify(
+      nextRows.map((row) => ({ name: row.name, description: row.description })),
     );
+    setLoadedSignature(routingSignature);
+    setLoadedFormState({
+      modelMapDefault: nextModelMapDefault,
+      modelMapOptionsText: nextModelMapOptionsText,
+      routeDefault: nextRouteDefault,
+      routesJson: nextRoutesJson,
+    });
+    setModelMapDefault(nextModelMapDefault);
+    setModelMapOptionsText(nextModelMapOptionsText);
+    setRouteDefault(nextRouteDefault);
+    setRouteRows(nextRows);
+    setRoutingRevision((rev) => rev + 1);
   }
 
   const profiles: ReadonlyArray<HermesProfileSummary> = profilesData?.profiles ?? [];
@@ -158,6 +192,7 @@ export function PersonalAgentProfilesTab(props: {
     ]);
     setNewRouteName("");
     setNewRouteDesc("");
+    setNewRouteRevision((rev) => rev + 1);
   };
 
   const handleSaveRouting = () => {
@@ -203,6 +238,12 @@ export function PersonalAgentProfilesTab(props: {
         return;
       }
       impactHaptic();
+      setLoadedFormState({
+        modelMapDefault,
+        modelMapOptionsText,
+        routeDefault,
+        routesJson: currentRoutesJson,
+      });
       alert(m(msg("Saved")), m(msg("Delegation routing updated.")));
       appAtomRegistry.refresh(routingAtom);
     });
@@ -448,6 +489,7 @@ export function PersonalAgentProfilesTab(props: {
                   style={{ background: theme.inputBackground, cornerRadius: 10 }}
                 >
                   <TextInput
+                    key={`model-map-default-${routingRevision}`}
                     defaultValue={modelMapDefault}
                     placeholder="fast"
                     onTextChanged={(c) => setModelMapDefault(c.text)}
@@ -466,6 +508,7 @@ export function PersonalAgentProfilesTab(props: {
                   style={{ background: theme.inputBackground, cornerRadius: 10 }}
                 >
                   <TextInput
+                    key={`model-map-options-${routingRevision}`}
                     defaultValue={modelMapOptionsText}
                     multiline
                     onTextChanged={(c) => setModelMapOptionsText(c.text)}
@@ -484,6 +527,7 @@ export function PersonalAgentProfilesTab(props: {
                   style={{ background: theme.inputBackground, cornerRadius: 10 }}
                 >
                   <TextInput
+                    key={`route-default-${routingRevision}`}
                     defaultValue={routeDefault}
                     placeholder={m(msg("e.g. researcher"))}
                     onTextChanged={(c) => setRouteDefault(c.text)}
@@ -551,6 +595,7 @@ export function PersonalAgentProfilesTab(props: {
                       style={{ background: theme.inputBackground, cornerRadius: 10 }}
                     >
                       <TextInput
+                        key={`new-route-name-${newRouteRevision}`}
                         defaultValue={newRouteName}
                         placeholder={m(msg("Route profile name"))}
                         onTextChanged={(c) => setNewRouteName(c.text)}
@@ -567,6 +612,7 @@ export function PersonalAgentProfilesTab(props: {
                       style={{ background: theme.inputBackground, cornerRadius: 10 }}
                     >
                       <TextInput
+                        key={`new-route-desc-${newRouteRevision}`}
                         defaultValue={newRouteDesc}
                         placeholder={m(msg("When to route tasks here"))}
                         onTextChanged={(c) => setNewRouteDesc(c.text)}

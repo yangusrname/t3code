@@ -83,17 +83,15 @@ export function SidebarAgentRoomsSection({
   };
 
   const toggleMember = (profileName: string, checked: boolean) => {
-    setSelectedMembers((current) => {
-      const next = checked
-        ? current.includes(profileName)
-          ? current
-          : [...current, profileName]
-        : current.filter((entry) => entry !== profileName);
-      if (!next.includes(leadMember)) {
-        setLeadMember(next[0] ?? "");
-      }
-      return next;
-    });
+    const next = checked
+      ? selectedMembers.includes(profileName)
+        ? selectedMembers
+        : [...selectedMembers, profileName]
+      : selectedMembers.filter((entry) => entry !== profileName);
+    setSelectedMembers(next);
+    if (!next.includes(leadMember)) {
+      setLeadMember(next[0] ?? "");
+    }
   };
 
   const handleCreate = async () => {

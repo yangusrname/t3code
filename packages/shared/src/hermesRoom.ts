@@ -29,7 +29,7 @@ export interface RoomMessageTimelineEvent {
   readonly seq: number | null;
   readonly timestampMs: number | null;
   readonly role: "user" | "assistant" | "system";
-  readonly sender: string;
+  readonly sender: string | null;
   readonly handle: string | null;
   readonly memberId: string | null;
   readonly text: string;
@@ -295,7 +295,7 @@ export function normalizeRoomTimelineEvent(
       asNonEmptyString(payload.sender) ??
       matchedMember?.displayName ??
       rawHandle ??
-      (isUser ? "You" : isSystem ? "System" : "Agent");
+      null;
 
     return {
       kind: "message",
