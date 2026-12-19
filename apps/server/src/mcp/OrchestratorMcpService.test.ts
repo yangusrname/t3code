@@ -2850,6 +2850,194 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ),
   );
 
+  it.effect(
+    "allows cross-project delegate_task from a non-Git personal thread with worktree isolation",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const git = yield* GitVcsDriver.GitVcsDriver;
+          const personalWorkRoot = yield* fileSystem.realPath(
+            yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-personal-work-" }),
+          );
+          const codingRepoRoot = yield* fileSystem.realPath(
+            yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-coding-repo-" }),
+          );
+          for (const args of [
+            ["init", "-b", "main"],
+            ["config", "user.email", "delegate@example.test"],
+            ["config", "user.name", "Delegate"],
+            ["commit", "--allow-empty", "-m", "initial"],
+          ]) {
+            yield* git.execute({ operation: "cross-project-test", cwd: codingRepoRoot, args });
+          }
+
+          const personalProjectId = ProjectId.make("project:personal-work");
+          const codingRepoProjectId = ProjectId.make("project:coding-repo");
+          const personalThreadId = ThreadId.make("thread:personal-cross-project");
+          const driver = ProviderDriverKind.make("codex");
+
+          const layerTest = layerIsolatedMcpEnvironment({
+            name: "mcp-cross-project-delegate",
+            runtimePolicyOverride: { cwd: personalWorkRoot },
+            adapters: [makeStubAdapter(codexInstanceId, driver)],
+            settings: {
+              providerInstances: {
+                [codexInstanceId]: { driver: "codex", enabled: true },
+              },
+              projectSettingsOverrides: {
+                [personalProjectId]: {
+                  providerInstances: { [codexInstanceId]: { enabled: false } },
+                },
+                [codingRepoProjectId]: {
+                  providerInstances: { [codexInstanceId]: { enabled: true } },
+                },
+              },
+            },
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver,
+                model: "gpt-5.4",
+              }),
+            ],
+          });
+
+          yield* Effect.gen(function* () {
+            const projects = yield* ProjectService.ProjectService;
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const threads = yield* ThreadManagementService.ThreadManagementService;
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+
+            yield* projects.create({
+              commandId: CommandId.make("project:personal:create"),
+              projectId: personalProjectId,
+              title: "Personal Work",
+              workspaceRoot: personalWorkRoot,
+            });
+            yield* projects.create({
+              commandId: CommandId.make("project:coding:create"),
+              projectId: codingRepoProjectId,
+              title: "Coding Repo",
+              workspaceRoot: codingRepoRoot,
+            });
+
+            yield* orchestrator.dispatch({
+              type: "thread.create",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make("personal:create"),
+              threadId: personalThreadId,
+              projectId: personalProjectId,
+              title: "Personal Agent",
+              modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: personalWorkRoot,
+            });
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make("personal:start"),
+              threadId: personalThreadId,
+              messageId: MessageId.make("personal:message"),
+              text: "Fix login bug in coding repo.",
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            });
+
+            const personalScope: McpInvocationScope = {
+              environmentId: defaultEnvDescriptor.environmentId,
+              requestNamespace: "provider-session:personal",
+              thread: {
+                threadId: personalThreadId,
+                providerSessionId: "provider-session:personal",
+                providerInstanceId: codexInstanceId,
+              },
+              client: undefined,
+              capabilities: new Set(["orchestration", "worktree"]),
+              issuedAt: 1,
+            };
+
+            const missingResult = yield* service
+              .delegateTask(personalScope, {
+                task: "Fix login bug",
+                target: {
+                  projectId: ProjectId.make("project:does-not-exist"),
+                  providerInstanceId: codexInstanceId,
+                },
+                isolation: "worktree",
+                mode: "async",
+                clientRequestId: "cross-project-missing-1",
+              })
+              .pipe(Effect.result);
+            assert.isTrue(Result.isFailure(missingResult));
+            if (Result.isFailure(missingResult)) {
+              assert.equal(missingResult.failure.code, "invalid_request");
+              assert.include(missingResult.failure.message, "was not found");
+            }
+
+            const result = yield* service.delegateTask(personalScope, {
+              task: "Fix login bug",
+              target: {
+                projectId: codingRepoProjectId,
+                providerInstanceId: codexInstanceId,
+              },
+              isolation: "worktree",
+              mode: "async",
+              clientRequestId: "cross-project-worktree-1",
+            });
+            const delegatedChildThreadId = result.childThreadId;
+            assert.isNotNull(delegatedChildThreadId);
+
+            // Wait for background worktree preparation to finish releasing the run.
+            yield* threads
+              .streamStoredEventsFrom({
+                threadId: delegatedChildThreadId!,
+                afterSequence: 0,
+                eventType: "run.updated",
+              })
+              .pipe(
+                Stream.filter(
+                  (stored) =>
+                    stored.event.type === "run.updated" &&
+                    stored.event.payload.status !== "preparing",
+                ),
+                Stream.runHead,
+              );
+
+            const child = yield* orchestrator.getThreadProjection(delegatedChildThreadId!);
+            assert.equal(child.thread.projectId, codingRepoProjectId);
+            assert.equal(child.thread.lineage.parentThreadId, personalThreadId);
+            assert.isNotNull(child.thread.worktreePath);
+            assert.notEqual(child.thread.worktreePath, personalWorkRoot);
+            assert.equal(
+              yield* git
+                .resolveCommit({
+                  cwd: codingRepoRoot,
+                  revision: child.thread.branch ?? "",
+                })
+                .pipe(Effect.isSuccess),
+              true,
+            );
+            const commonDir = yield* git.execute({
+              operation: "cross-project-test-common-dir",
+              cwd: child.thread.worktreePath!,
+              args: ["rev-parse", "--git-common-dir"],
+            });
+            const resolvedCommonDir = yield* fileSystem.realPath(
+              commonDir.stdout.trim().startsWith("/")
+                ? commonDir.stdout.trim()
+                : `${child.thread.worktreePath!}/${commonDir.stdout.trim()}`,
+            );
+            assert.equal(resolvedCommonDir, `${codingRepoRoot}/.git`);
+          }).pipe(Effect.provide(layerTest));
+        }),
+      ),
+  );
+
   it.effect("driver-only delegation skips an instance the project turned off", () =>
     Effect.gen(function* () {
       const altInstanceId = ProviderInstanceId.make("codex-alt");
