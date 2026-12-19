@@ -81,10 +81,7 @@ export function parseTmuxSessionsOutput(stdout: string): ReadonlyArray<PersonalT
   return sessions;
 }
 
-export function parseOrcaSessionRecord(
-  raw: unknown,
-  fallbackId: string,
-): PersonalOrcaSession | null {
+function parseOrcaSessionRecord(raw: unknown, fallbackId: string): PersonalOrcaSession | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return null;
   }

@@ -43,7 +43,7 @@ export function hasEnabledHermesProvider(
   return false;
 }
 
-export const DEFAULT_PERSONAL_AGENT_WORKSPACE_PATH = "~/work";
+const DEFAULT_PERSONAL_AGENT_WORKSPACE_PATH = "~/work";
 
 export const DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS = ["~", "/tmp", "/data"] as const;
 

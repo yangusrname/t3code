@@ -20,7 +20,7 @@ export function normalizeMemoryComparisonKey(content: string): string {
   return content.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-export function splitMemorySegments(raw: string): ReadonlyArray<string> {
+function splitMemorySegments(raw: string): ReadonlyArray<string> {
   const normalized = raw.replace(/\r\n/g, "\n");
   if (normalized.trim().length === 0) {
     return [];

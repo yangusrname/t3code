@@ -59,7 +59,7 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 /** Keep Unicode and escaping within FCM's 4 KB data payload budget. */
-export function fitFcmData(input: Readonly<Record<string, string>>): Record<string, string> {
+function fitFcmData(input: Readonly<Record<string, string>>): Record<string, string> {
   const data = { ...input };
   const encoder = new TextEncoder();
   const textKeys = Object.keys(data).filter(
@@ -88,7 +88,7 @@ export function fitFcmData(input: Readonly<Record<string, string>>): Record<stri
   return data;
 }
 
-export const signFcmAssertion = Effect.fn("fcm.signAssertion")(function* (input: {
+const signFcmAssertion = Effect.fn("fcm.signAssertion")(function* (input: {
   readonly privateKey: string;
   readonly clientEmail: string;
   readonly issuedAt: number;

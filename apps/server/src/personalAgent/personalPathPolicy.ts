@@ -41,7 +41,7 @@ export function normalizeHermesProfileId(
   return Effect.succeed(trimmed);
 }
 
-export function resolvePrimaryHermesHome(input: {
+function resolvePrimaryHermesHome(input: {
   readonly homeDir: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly pathApi: Path.Path;
@@ -104,7 +104,7 @@ function isBlockedInHermesHome(candidate: string, hermesHome: string, pathApi: P
   return false;
 }
 
-export function isSensitivePersonalPath(
+function isSensitivePersonalPath(
   resolvedPath: string,
   resolvedHomeDir: string,
   pathApi: Path.Path,
@@ -131,37 +131,37 @@ export function isSensitivePersonalPath(
   return false;
 }
 
-export const resolveRealPathWithFallback = Effect.fn(
-  "PersonalPathPolicy.resolveRealPathWithFallback",
-)(function* (
-  rawTarget: string,
-  depth = 0,
-): Effect.fn.Return<string, PersonalAgentHubError, FileSystem.FileSystem | Path.Path> {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const pathApi = yield* Path.Path;
-  if (depth > 32) {
-    return yield* new PersonalAgentHubError({
-      code: "forbidden_path",
-      detail: "Path contains too many levels of symbolic links.",
-    });
-  }
-  const resolved = pathApi.resolve(rawTarget);
-  const direct = yield* fileSystem.realPath(resolved).pipe(Effect.option);
-  if (Option.isSome(direct)) {
-    return direct.value;
-  }
-  const linkTarget = yield* fileSystem.readLink(resolved).pipe(Effect.option);
-  if (Option.isSome(linkTarget)) {
-    const nextTarget = pathApi.resolve(pathApi.dirname(resolved), linkTarget.value);
-    return yield* resolveRealPathWithFallback(nextTarget, depth + 1);
-  }
-  const parent = pathApi.dirname(resolved);
-  if (parent === resolved) {
-    return resolved;
-  }
-  const resolvedParent = yield* resolveRealPathWithFallback(parent, depth);
-  return pathApi.join(resolvedParent, pathApi.basename(resolved));
-});
+const resolveRealPathWithFallback = Effect.fn("PersonalPathPolicy.resolveRealPathWithFallback")(
+  function* (
+    rawTarget: string,
+    depth = 0,
+  ): Effect.fn.Return<string, PersonalAgentHubError, FileSystem.FileSystem | Path.Path> {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const pathApi = yield* Path.Path;
+    if (depth > 32) {
+      return yield* new PersonalAgentHubError({
+        code: "forbidden_path",
+        detail: "Path contains too many levels of symbolic links.",
+      });
+    }
+    const resolved = pathApi.resolve(rawTarget);
+    const direct = yield* fileSystem.realPath(resolved).pipe(Effect.option);
+    if (Option.isSome(direct)) {
+      return direct.value;
+    }
+    const linkTarget = yield* fileSystem.readLink(resolved).pipe(Effect.option);
+    if (Option.isSome(linkTarget)) {
+      const nextTarget = pathApi.resolve(pathApi.dirname(resolved), linkTarget.value);
+      return yield* resolveRealPathWithFallback(nextTarget, depth + 1);
+    }
+    const parent = pathApi.dirname(resolved);
+    if (parent === resolved) {
+      return resolved;
+    }
+    const resolvedParent = yield* resolveRealPathWithFallback(parent, depth);
+    return pathApi.join(resolvedParent, pathApi.basename(resolved));
+  },
+);
 
 export interface PersonalPathPolicy {
   readonly normalizeAllowedRoots: (

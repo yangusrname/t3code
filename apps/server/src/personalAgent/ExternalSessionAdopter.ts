@@ -40,7 +40,7 @@ import * as HostTasksInspector from "./HostTasksInspector.ts";
 import * as PersonalAgentService from "./PersonalAgentService.ts";
 import { expandPersonalPath } from "./personalPathPolicy.ts";
 
-export const ALLOWED_LOCAL_HERMES_SESSION_SOURCES = new Set([
+const ALLOWED_LOCAL_HERMES_SESSION_SOURCES = new Set([
   "local",
   "acp",
   "cli",

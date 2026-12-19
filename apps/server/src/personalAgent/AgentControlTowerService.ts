@@ -38,9 +38,6 @@ import * as HermesProfilesAndRoomsService from "./HermesProfilesAndRoomsService.
 const LIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 const MAX_ALERTED_PROMPTS = 512;
 
-export const ALLOWED_LOCAL_HERMES_SESSION_SOURCES =
-  ExternalSessionAdopter.ALLOWED_LOCAL_HERMES_SESSION_SOURCES;
-
 export const isAllowedLocalHermesSessionSource =
   ExternalSessionAdopter.isAllowedLocalHermesSessionSource;
 

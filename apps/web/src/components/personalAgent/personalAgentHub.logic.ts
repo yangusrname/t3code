@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 
 export const isPersonalAgentHubError = Schema.is(PersonalAgentHubError);
 
-export const PERSONAL_AGENT_HUB_TABS = [
+const PERSONAL_AGENT_HUB_TABS = [
   "overview",
   "soul",
   "memory",

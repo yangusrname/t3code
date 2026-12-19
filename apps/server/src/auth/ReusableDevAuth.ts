@@ -47,7 +47,7 @@ function buildStaticAuth(
   };
 }
 
-export function resolveReusableDevAuth(
+function resolveReusableDevAuth(
   config: Pick<ServerConfig["Service"], "mode" | "devUrl" | "devAuthToken">,
 ): StaticEnvironmentAuth | undefined {
   if (config.mode !== "web" || config.devUrl === undefined || config.devAuthToken === undefined) {

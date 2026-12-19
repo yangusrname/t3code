@@ -163,7 +163,7 @@ function toSkillHubItem(entry: unknown): PersonalSkillHubItem | null {
   return { identifier, name, description, source, category };
 }
 
-export function parseSkillHubSearchOutput(stdout: string): ReadonlyArray<PersonalSkillHubItem> {
+function parseSkillHubSearchOutput(stdout: string): ReadonlyArray<PersonalSkillHubItem> {
   const trimmed = stdout.trim();
   if (!trimmed) return [];
 
@@ -622,9 +622,12 @@ const make = Effect.gen(function* () {
           input.lockedKeys.has(name) ||
           input.lockedKeys.has(id);
 
-        const disabledMarkerExists = yield* fileSystem
-          .exists(pathApi.join(dir, ".disabled"))
-          .pipe(Effect.orElseSucceed(() => false));
+        const disabledMarkerExists =
+          input.source === "hermes"
+            ? yield* fileSystem
+                .exists(pathApi.join(dir, ".disabled"))
+                .pipe(Effect.orElseSucceed(() => false))
+            : false;
         found.push({
           dirName,
           relDir,
@@ -819,6 +822,13 @@ const make = Effect.gen(function* () {
         .updateSettings({ disabledSkills: nextDisabled })
         .pipe(Effect.mapError((cause) => toIoError("Failed to update disabled skills.", cause)));
     } else if (!syncedViaGateway) {
+      if (found.summary.source !== "hermes") {
+        return yield* new PersonalAgentHubError({
+          code: "unsupported",
+          detail:
+            "Hermes gateway must be connected to toggle shared skills for a secondary profile.",
+        });
+      }
       const markerPath = pathApi.join(pathApi.dirname(found.summary.path), ".disabled");
       if (input.enabled) {
         yield* fileSystem
@@ -843,6 +853,9 @@ const make = Effect.gen(function* () {
             ),
           );
       }
+    } else if (input.enabled && found.summary.source === "hermes") {
+      const markerPath = pathApi.join(pathApi.dirname(found.summary.path), ".disabled");
+      yield* fileSystem.remove(markerPath, { force: true }).pipe(Effect.ignore);
     }
 
     if (syncedViaGateway) {

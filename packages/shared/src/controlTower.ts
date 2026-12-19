@@ -311,18 +311,6 @@ export function buildSubagentSteerInput(
   return null;
 }
 
-export function buildSessionSteerInput(
-  session: ControlTowerAgentSession,
-  text: string,
-): ControlTowerSteerInput | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  if (session.threadId !== null) {
-    return { target: "t3_thread", threadId: session.threadId, text: trimmed };
-  }
-  return null;
-}
-
 export function buildSubagentInterruptInput(
   node: ControlTowerSubagentNode,
   reason?: string,
