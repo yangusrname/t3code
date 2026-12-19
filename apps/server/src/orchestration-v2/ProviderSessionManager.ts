@@ -1,6 +1,7 @@
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { classifyThreadDomain } from "@t3tools/shared/threadDomain";
 import {
   CommandId,
   isOrchestrationV2WorkActive,
@@ -2646,11 +2647,32 @@ export const layerWithOptions = (
                 const liveSettings = yield* serverSettings.value.getSettings.pipe(
                   Effect.catchCause(() => Effect.succeed(null)),
                 );
-                if (
-                  liveSettings?.personalAgent.keepAlive === true &&
-                  liveSettings.personalAgent.threadId === input.threadId
-                ) {
-                  return "retry" as const;
+                if (liveSettings?.personalAgent.keepAlive === true) {
+                  const isPrimaryPersonal =
+                    classifyThreadDomain({
+                      threadId: input.threadId,
+                      personalProjectId: liveSettings.personalAgent.projectId,
+                      personalThreadId: liveSettings.personalAgent.threadId,
+                    }) === "personal";
+                  if (isPrimaryPersonal) {
+                    return "retry" as const;
+                  }
+                  if (liveSettings.personalAgent.projectId !== null) {
+                    const thread = yield* projectionStore
+                      .getThread(input.threadId)
+                      .pipe(Effect.catchCause(() => Effect.succeed(null)));
+                    if (
+                      thread !== null &&
+                      classifyThreadDomain({
+                        threadId: input.threadId,
+                        projectId: thread.projectId,
+                        personalProjectId: liveSettings.personalAgent.projectId,
+                        personalThreadId: liveSettings.personalAgent.threadId,
+                      }) === "personal"
+                    ) {
+                      return "retry" as const;
+                    }
+                  }
                 }
               }
               const child = yield* delegatedChildArchive(input.threadId);

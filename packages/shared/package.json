@@ -768,6 +768,10 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./threadDomain": {
+      "types": "./src/threadDomain.ts",
+      "import": "./src/threadDomain.ts"
     }
   },
   "scripts": {
