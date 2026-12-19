@@ -31,27 +31,18 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as DirectPushService from "../push/DirectPushService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as ExternalSessionAdopter from "./ExternalSessionAdopter.ts";
 import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
 import * as HermesProfilesAndRoomsService from "./HermesProfilesAndRoomsService.ts";
 
 const LIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 const MAX_ALERTED_PROMPTS = 512;
 
-export const ALLOWED_LOCAL_HERMES_SESSION_SOURCES = new Set([
-  "local",
-  "acp",
-  "cli",
-  "tui",
-  "cron",
-  "tool",
-  "kanban",
-  "oneshot",
-]);
+export const ALLOWED_LOCAL_HERMES_SESSION_SOURCES =
+  ExternalSessionAdopter.ALLOWED_LOCAL_HERMES_SESSION_SOURCES;
 
-export function isAllowedLocalHermesSessionSource(source: unknown): boolean {
-  if (typeof source !== "string") return false;
-  return ALLOWED_LOCAL_HERMES_SESSION_SOURCES.has(source.trim().toLowerCase());
-}
+export const isAllowedLocalHermesSessionSource =
+  ExternalSessionAdopter.isAllowedLocalHermesSessionSource;
 
 export class AgentControlTowerService extends Context.Service<
   AgentControlTowerService,
@@ -297,6 +288,9 @@ const make = Effect.gen(function* () {
   const secretRequestsOpt = yield* Effect.serviceOption(SecretRequests.SecretRequests);
   const profilesAndRoomsOpt = yield* Effect.serviceOption(
     HermesProfilesAndRoomsService.HermesProfilesAndRoomsService,
+  );
+  const externalSessionAdopterOpt = yield* Effect.serviceOption(
+    ExternalSessionAdopter.ExternalSessionAdopter,
   );
 
   const livePrompts = new Map<string, TrackedHermesPrompt>();
@@ -573,7 +567,7 @@ const make = Effect.gen(function* () {
 
   const getSnapshot: AgentControlTowerService["Service"]["getSnapshot"] = Effect.fn(
     "AgentControlTowerService.getSnapshot",
-  )(function* (_input) {
+  )(function* (input) {
     const [gatewayStatus, shellSnapshot, now] = yield* Effect.all([
       bridge.getStatus(),
       threads
@@ -924,10 +918,17 @@ const make = Effect.gen(function* () {
         left.id.localeCompare(right.id),
     );
 
+    const externalSessions =
+      input?.includeExternal === true && Option.isSome(externalSessionAdopterOpt)
+        ? yield* externalSessionAdopterOpt.value
+            .listExternalSessions()
+            .pipe(Effect.orElseSucceed(() => []))
+        : [];
+
     return {
       needsYou,
       sessions,
-      externalSessions: [],
+      externalSessions,
       gatewayStatus,
       servedProfiles,
       capturedAt,

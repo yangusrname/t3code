@@ -1771,6 +1771,36 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:approve-hermes-room",
       tag: WS_METHODS.hermesApproveRoom,
     }),
+    controlTowerSnapshot: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:control-tower-snapshot",
+      tag: WS_METHODS.controlTowerGetSnapshot,
+      staleTimeMs: 2_000,
+    }),
+    getControlTowerSnapshot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-control-tower-snapshot",
+      tag: WS_METHODS.controlTowerGetSnapshot,
+    }),
+    respondControlTowerNeedsYou: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:respond-control-tower-needs-you",
+      tag: WS_METHODS.controlTowerRespondNeedsYou,
+    }),
+    getControlTowerSubagentTail: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-control-tower-subagent-tail",
+      tag: WS_METHODS.controlTowerGetSubagentTail,
+    }),
+    steerControlTowerAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:steer-control-tower-agent",
+      tag: WS_METHODS.controlTowerSteerAgent,
+    }),
+    interruptControlTowerAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:interrupt-control-tower-agent",
+      tag: WS_METHODS.controlTowerInterruptAgent,
+    }),
+    adoptControlTowerSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:adopt-control-tower-session",
+      tag: WS_METHODS.controlTowerAdoptSession,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     registerDirectPushDevice: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:direct-push-register",
       tag: WS_METHODS.directPushRegisterDevice,

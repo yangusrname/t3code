@@ -114,6 +114,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.controlTowerRespondNeedsYou]: AuthOrchestrationOperateScope,
   [WS_METHODS.controlTowerSteerAgent]: AuthOrchestrationOperateScope,
   [WS_METHODS.controlTowerInterruptAgent]: AuthOrchestrationOperateScope,
+  [WS_METHODS.controlTowerAdoptSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.directPushRegisterDevice]: AuthOrchestrationReadScope,
   [WS_METHODS.directPushUnregisterDevice]: AuthOrchestrationReadScope,
   [WS_METHODS.directPushGetStatus]: AuthOrchestrationReadScope,

@@ -1,4 +1,6 @@
 import {
+  ControlTowerAdoptSessionInput,
+  ControlTowerAdoptSessionResult,
   ControlTowerInterruptInput,
   ControlTowerInterruptResult,
   ControlTowerRespondInput,
@@ -847,6 +849,7 @@ export const WS_METHODS = {
   controlTowerGetSubagentTail: "controlTower.getSubagentTail",
   controlTowerSteerAgent: "controlTower.steerAgent",
   controlTowerInterruptAgent: "controlTower.interruptAgent",
+  controlTowerAdoptSession: "controlTower.adoptSession",
   directPushRegisterDevice: "directPush.registerDevice",
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
@@ -1795,6 +1798,12 @@ const WsControlTowerSteerAgentRpc = Rpc.make(WS_METHODS.controlTowerSteerAgent, 
 const WsControlTowerInterruptAgentRpc = Rpc.make(WS_METHODS.controlTowerInterruptAgent, {
   payload: ControlTowerInterruptInput,
   success: ControlTowerInterruptResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerAdoptSessionRpc = Rpc.make(WS_METHODS.controlTowerAdoptSession, {
+  payload: ControlTowerAdoptSessionInput,
+  success: ControlTowerAdoptSessionResult,
   error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
 
@@ -3416,6 +3425,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsControlTowerGetSubagentTailRpc,
   WsControlTowerSteerAgentRpc,
   WsControlTowerInterruptAgentRpc,
+  WsControlTowerAdoptSessionRpc,
   WsDirectPushRegisterDeviceRpc,
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,

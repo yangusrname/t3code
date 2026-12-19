@@ -314,6 +314,7 @@ import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as AgentControlTowerService from "./personalAgent/AgentControlTowerService.ts";
+import * as ExternalSessionAdopter from "./personalAgent/ExternalSessionAdopter.ts";
 import * as HermesProfilesAndRoomsService from "./personalAgent/HermesProfilesAndRoomsService.ts";
 import * as HostTasksInspector from "./personalAgent/HostTasksInspector.ts";
 import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
@@ -3489,6 +3490,7 @@ const layerWsRpc = (
         const hermesProfilesAndRooms =
           yield* HermesProfilesAndRoomsService.HermesProfilesAndRoomsService;
         const agentControlTower = yield* AgentControlTowerService.AgentControlTowerService;
+        const externalSessionAdopter = yield* ExternalSessionAdopter.ExternalSessionAdopter;
         const hostTasksInspector = yield* HostTasksInspector.HostTasksInspector;
         const directPush = yield* DirectPushService.DirectPushService;
         const phoneDeviceBridge = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
@@ -4455,6 +4457,8 @@ const layerWsRpc = (
           [WS_METHODS.controlTowerSteerAgent]: (input) => agentControlTower.steerAgent(input),
           [WS_METHODS.controlTowerInterruptAgent]: (input) =>
             agentControlTower.interruptAgent(input),
+          [WS_METHODS.controlTowerAdoptSession]: (input) =>
+            externalSessionAdopter.adoptSession(input),
           [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
           [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
           [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),

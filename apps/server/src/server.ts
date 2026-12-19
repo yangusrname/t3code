@@ -151,6 +151,7 @@ import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as DirectPushService from "./push/DirectPushService.ts";
 import * as AgentControlTowerService from "./personalAgent/AgentControlTowerService.ts";
+import * as ExternalSessionAdopter from "./personalAgent/ExternalSessionAdopter.ts";
 import * as HermesGatewayBridge from "./personalAgent/gateway/HermesGatewayBridge.ts";
 import * as HermesProfilesAndRoomsService from "./personalAgent/HermesProfilesAndRoomsService.ts";
 import * as HostTasksInspector from "./personalAgent/HostTasksInspector.ts";
@@ -994,10 +995,6 @@ const layerRuntimeDependencies = Layer.mergeAll(
   HostTasksInspector.layer,
   layerHermesGatewayBridge,
   layerHermesProfilesAndRooms,
-  AgentControlTowerService.layer.pipe(
-    Layer.provide(layerHermesGatewayBridge),
-    Layer.provide(layerHermesProfilesAndRooms),
-  ),
 ).pipe(Layer.provideMerge(layerRuntimeDependenciesBase));
 
 const layerCommandReadiness = HttpRouter.middleware(
@@ -1500,9 +1497,16 @@ const layerMakeServer = Layer.unwrap(
 
     return layerServerApplication.pipe(
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
-      // Provide PersonalAutomationsService at server lifetime after layerRuntimeServices so AcpRegistrySessions can resolve ServerRuntimeStartup.
+      // Provide PersonalAutomationsService and ExternalSessionAdopter at server lifetime after layerRuntimeServices so AcpRegistrySessions can resolve ServerRuntimeStartup.
       Layer.provide(
         PersonalAutomationsService.layer.pipe(Layer.provide(AcpRegistrySessions.layer)),
+      ),
+      Layer.provide(
+        AgentControlTowerService.layer.pipe(
+          Layer.provideMerge(
+            ExternalSessionAdopter.layer.pipe(Layer.provide(AcpRegistrySessions.layer)),
+          ),
+        ),
       ),
       Layer.provideMerge(layerRuntimeServices),
       // Serve and session recovery can shut down together while the HTTP listener still owns its port.

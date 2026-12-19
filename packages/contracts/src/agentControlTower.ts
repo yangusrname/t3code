@@ -1,12 +1,14 @@
 import * as Schema from "effect/Schema";
 import {
   NonNegativeInt,
+  ProjectId,
   RuntimeRequestId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
 import { HermesApproveRoomInput } from "./hermesGateway.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import { ProviderApprovalDecision, ProviderUserInputAnswers } from "./providerPolicy.ts";
 import { SecretRequestAnswerInput } from "./secretRequest.ts";
 
@@ -90,17 +92,65 @@ export const ControlTowerAgentSession = Schema.Struct({
 });
 export type ControlTowerAgentSession = typeof ControlTowerAgentSession.Type;
 
-export const ControlTowerExternalSessionSummary = Schema.Struct({
+export const ControlTowerExternalSessionSource = Schema.Literals([
+  "claudeAgent",
+  "codex",
+  "pi",
+  "hermes",
+]);
+export type ControlTowerExternalSessionSource = typeof ControlTowerExternalSessionSource.Type;
+
+export const ControlTowerExternalLivenessBadge = Schema.Struct({
+  kind: Schema.Literals(["tmux", "orca"]),
   id: TrimmedNonEmptyString,
-  source: Schema.String,
+  label: Schema.String,
+  status: Schema.String,
+});
+export type ControlTowerExternalLivenessBadge = typeof ControlTowerExternalLivenessBadge.Type;
+
+export const ControlTowerExternalSessionItem = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  source: ControlTowerExternalSessionSource,
   profileId: Schema.NullOr(Schema.String),
-  sessionId: Schema.NullOr(Schema.String),
+  providerInstanceId: Schema.NullOr(ProviderInstanceId),
+  sessionId: TrimmedNonEmptyString,
   title: Schema.String,
   cwd: Schema.NullOr(Schema.String),
+  gitRoot: Schema.NullOr(Schema.String),
+  gitBranch: Schema.NullOr(Schema.String),
+  domain: Schema.Literals(["personal", "coding"]),
+  running: Schema.Boolean,
+  readOnlyWhileRunning: Schema.Boolean,
+  livenessBadges: Schema.Array(ControlTowerExternalLivenessBadge),
   updatedAt: Schema.String,
   adoptedThreadId: Schema.NullOr(ThreadId),
 });
-export type ControlTowerExternalSessionSummary = typeof ControlTowerExternalSessionSummary.Type;
+export type ControlTowerExternalSessionItem = typeof ControlTowerExternalSessionItem.Type;
+
+export const ControlTowerExternalSessionSummary = ControlTowerExternalSessionItem;
+export type ControlTowerExternalSessionSummary = ControlTowerExternalSessionItem;
+
+export const ControlTowerAdoptSessionInput = Schema.Struct({
+  id: Schema.optionalKey(TrimmedNonEmptyString),
+  source: ControlTowerExternalSessionSource,
+  sessionId: TrimmedNonEmptyString,
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
+  providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+  cwd: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  title: Schema.optionalKey(Schema.String),
+  updatedAt: Schema.optionalKey(Schema.String),
+  running: Schema.optionalKey(Schema.Boolean),
+  takeover: Schema.optionalKey(Schema.Boolean),
+});
+export type ControlTowerAdoptSessionInput = typeof ControlTowerAdoptSessionInput.Type;
+
+export const ControlTowerAdoptSessionResult = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  domain: Schema.Literals(["personal", "coding"]),
+  readOnlyWhileRunning: Schema.Boolean,
+});
+export type ControlTowerAdoptSessionResult = typeof ControlTowerAdoptSessionResult.Type;
 
 export const ControlTowerSnapshotInput = Schema.Struct({
   includeExternal: Schema.optionalKey(Schema.Boolean),
@@ -110,7 +160,7 @@ export type ControlTowerSnapshotInput = typeof ControlTowerSnapshotInput.Type;
 export const ControlTowerSnapshot = Schema.Struct({
   needsYou: Schema.Array(ControlTowerNeedsYouItem),
   sessions: Schema.Array(ControlTowerAgentSession),
-  externalSessions: Schema.Array(ControlTowerExternalSessionSummary),
+  externalSessions: Schema.Array(ControlTowerExternalSessionItem),
   gatewayStatus: Schema.Literals(["connected", "offline", "draining"]),
   servedProfiles: Schema.Array(Schema.String),
   capturedAt: Schema.String,

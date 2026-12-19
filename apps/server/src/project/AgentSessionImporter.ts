@@ -142,6 +142,13 @@ function historyTruncatedEvent(input: {
   };
 }
 
+export interface AgentSessionImportOptions extends AgentSessionImportInput {
+  /** Override the directory scanned for transcripts without changing the target project. */
+  readonly sourceWorkspaceRoot?: string;
+  /** Import only the matching provider session ID instead of every recent session in the directory. */
+  readonly onlyProviderSessionId?: string;
+}
+
 const make = Effect.gen(function* () {
   const scanner = yield* AgentSessionScanner.AgentSessionScanner;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -155,7 +162,7 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
   const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
-    input: AgentSessionImportInput,
+    input: AgentSessionImportOptions,
   ) {
     const project = yield* projects.getById(input.projectId).pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
@@ -214,7 +221,8 @@ const make = Effect.gen(function* () {
         ),
       );
     })).flat();
-    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources);
+    const sourceWorkspaceRoot = input.sourceWorkspaceRoot ?? project.workspaceRoot;
+    const outcomes = scanner.recentThreads(sourceWorkspaceRoot, completedSources);
     const importedThreadIds = new Set<ThreadId>();
     let importedCount = 0;
     let skippedCount = 0;
@@ -222,10 +230,18 @@ const make = Effect.gen(function* () {
     yield* Stream.runForEach(outcomes, (outcome) =>
       Effect.gen(function* () {
         if (outcome._tag === "Skipped") {
-          skippedCount += 1;
+          if (input.onlyProviderSessionId === undefined) {
+            skippedCount += 1;
+          }
           return;
         }
         const source = outcome.source;
+        if (
+          input.onlyProviderSessionId !== undefined &&
+          source.providerSessionId !== input.onlyProviderSessionId
+        ) {
+          return;
+        }
         const threadId = ThreadId.make(
           `import:${source.providerInstanceId}:${source.providerSessionId}`,
         );
@@ -268,7 +284,9 @@ const make = Effect.gen(function* () {
                 thread.source === "claudeAgent"
                   ? { threadId, resume: thread.providerSessionId }
                   : { threadId: nativeThreadId },
-              runtimePayload: { cwd: outcome.worktree?.path ?? project.workspaceRoot },
+              runtimePayload: {
+                cwd: outcome.worktree?.path ?? sourceWorkspaceRoot,
+              },
             },
             { onConflict: "ignore" },
           );
