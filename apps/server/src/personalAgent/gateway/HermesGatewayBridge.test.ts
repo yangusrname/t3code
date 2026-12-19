@@ -11,6 +11,7 @@ import * as NodeWS from "@effect/platform-node/NodeWS";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -48,6 +49,8 @@ interface MockGatewayHarness {
   readonly sendServerNotification: (method: string, params: unknown) => Effect.Effect<void>;
   readonly closeClientWs: (code: number, reason?: string) => Effect.Effect<void>;
   readonly awaitWsConnected: Effect.Effect<void>;
+  readonly simulateRestart: (nextInstanceId: string) => void;
+  readonly rejectNextHttpStatus: (status: number) => void;
 }
 
 const makeTempShortDir = Effect.acquireRelease(
@@ -58,6 +61,10 @@ const makeTempShortDir = Effect.acquireRelease(
 
 const startMockGateway = (options?: {
   readonly rejectViaOnce?: boolean;
+  readonly viaErrorMessage?: string;
+  readonly overrideApiOrigin?: string;
+  readonly rejectStaleTicketInstance?: boolean;
+  readonly rejectHttpStatusOnce?: number;
   readonly servedProfiles?: ReadonlyArray<string>;
   readonly usePointerSocket?: boolean;
   readonly largeResponseBytes?: number;
@@ -87,8 +94,10 @@ const startMockGateway = (options?: {
     const controlRequests: Array<RecordedControlRequest> = [];
     const httpRequests: MockGatewayHarness["httpRequests"] = [];
     const wsUpgrades: MockGatewayHarness["wsUpgrades"] = [];
-    const instanceId = "gw-test-instance-1";
+    let instanceId = "gw-test-instance-1";
     let rejectViaRemaining = options?.rejectViaOnce ? 1 : 0;
+    let rejectHttpStatusRemaining = options?.rejectHttpStatusOnce !== undefined ? 1 : 0;
+    let rejectHttpStatusCode = options?.rejectHttpStatusOnce ?? 401;
     let ticketCounter = 0;
 
     const activeWsSockets = new Set<NodeWS.WebSocket>();
@@ -113,6 +122,14 @@ const startMockGateway = (options?: {
                 if (typeof ticket !== "string" || !ticket.startsWith("tkt-")) {
                   res.writeHead(401, { "content-type": "application/json" });
                   res.end(JSON.stringify({ error: "missing ticket" }));
+                  return;
+                }
+                if (rejectHttpStatusRemaining > 0) {
+                  rejectHttpStatusRemaining -= 1;
+                  res.writeHead(rejectHttpStatusCode, {
+                    "content-type": "application/json",
+                  });
+                  res.end(JSON.stringify({ error: "stale instance" }));
                   return;
                 }
                 res.writeHead(200, { "content-type": "application/json" });
@@ -257,7 +274,7 @@ const startMockGateway = (options?: {
                     `${JSON.stringify({
                       ok: true,
                       instance_id: instanceId,
-                      api_origin: apiOrigin,
+                      api_origin: options?.overrideApiOrigin ?? apiOrigin,
                       state: "running",
                       served_profiles: options?.servedProfiles ?? ["primary", "secondary"],
                     })}\n`,
@@ -272,7 +289,19 @@ const startMockGateway = (options?: {
                     conn.write(
                       `${JSON.stringify({
                         ok: false,
-                        error: "PermissionError: invalid bootstrap parameters",
+                        error:
+                          options?.viaErrorMessage ??
+                          "PermissionError: invalid bootstrap parameters",
+                      })}\n`,
+                    );
+                    conn.end();
+                    return;
+                  }
+                  if (options?.rejectStaleTicketInstance && request.instance_id !== instanceId) {
+                    conn.write(
+                      `${JSON.stringify({
+                        ok: false,
+                        error: `instance mismatch: expected ${instanceId}`,
                       })}\n`,
                     );
                     conn.end();
@@ -334,12 +363,23 @@ const startMockGateway = (options?: {
           }
         }),
       awaitWsConnected: Deferred.await(wsConnectedDeferred),
+      simulateRestart: (nextInstanceId) => {
+        instanceId = nextInstanceId;
+      },
+      rejectNextHttpStatus: (status) => {
+        rejectHttpStatusCode = status;
+        rejectHttpStatusRemaining = 1;
+      },
     } satisfies MockGatewayHarness;
   });
 
-const makeBridgeLayer = (hermesHome: string, extraEnv?: Record<string, string>) => {
+const makeBridgeLayer = (
+  hermesHome: string,
+  extraEnv?: Record<string, string>,
+  bridgeOptions?: HermesGatewayBridge.HermesGatewayBridgeOptions,
+) => {
   const uid = process.getuid?.();
-  return HermesGatewayBridge.layer.pipe(
+  return HermesGatewayBridge.makeLayer(bridgeOptions).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         NodeServices.layer,
@@ -456,6 +496,7 @@ describe("HermesGatewayBridge", () => {
           largeResponseBytes: 2_500_000,
         });
 
+        const subscribed = yield* Deferred.make<void>();
         const result = yield* Effect.gen(function* () {
           const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
           const eventFiber = yield* bridge.events.pipe(
@@ -463,6 +504,7 @@ describe("HermesGatewayBridge", () => {
             Stream.runCollect,
             Effect.forkScoped,
           );
+          yield* Deferred.await(subscribed);
 
           const large = yield* bridge.wsRpc<{ readonly data: string; readonly bytes: number }>(
             "test.large",
@@ -475,7 +517,15 @@ describe("HermesGatewayBridge", () => {
           const rpcErrorExit = yield* Effect.exit(bridge.wsRpc("test.error"));
 
           return { large, status, events, rpcErrorExit };
-        }).pipe(Effect.provide(makeBridgeLayer(mock.hermesHome)));
+        }).pipe(
+          Effect.provide(
+            makeBridgeLayer(mock.hermesHome, undefined, {
+              onEventSubscribed: () => {
+                Deferred.doneUnsafe(subscribed, Exit.void);
+              },
+            }),
+          ),
+        );
 
         expect(result.status).toBe("connected");
         expect(result.large.bytes).toBe(2_500_000);
@@ -523,6 +573,7 @@ describe("HermesGatewayBridge", () => {
     Effect.gen(function* () {
       const mock = yield* startMockGateway();
 
+      const subscribed = yield* Deferred.make<void>();
       const drainedStatus = yield* Effect.gen(function* () {
         const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
         yield* bridge.wsRpc("ping");
@@ -534,6 +585,7 @@ describe("HermesGatewayBridge", () => {
           Stream.runCollect,
           Effect.forkScoped,
         );
+        yield* Deferred.await(subscribed);
 
         yield* mock.closeClientWs(4001, "draining");
         const drainEvents = yield* Fiber.join(drainEventFiber);
@@ -541,7 +593,15 @@ describe("HermesGatewayBridge", () => {
         expect(drainEvents[0]?.method).toBe("gateway.draining");
 
         return yield* bridge.getStatus();
-      }).pipe(Effect.provide(makeBridgeLayer(mock.hermesHome)));
+      }).pipe(
+        Effect.provide(
+          makeBridgeLayer(mock.hermesHome, undefined, {
+            onEventSubscribed: () => {
+              Deferred.doneUnsafe(subscribed, Exit.void);
+            },
+          }),
+        ),
+      );
 
       expect(drainedStatus).toBe("draining");
     }),
@@ -637,5 +697,116 @@ describe("HermesGatewayBridge", () => {
         expect(Option.getOrUndefined(Exit.findErrorOption(result.httpExit))?.code).toBe("offline");
       }
     }),
+  );
+
+  it("computes 1s -> 2s -> 5s -> 15s reconnect backoff without skipping 1s", () => {
+    expect([1, 2, 3, 4, 5].map(HermesGatewayBridge.reconnectDelayForAttempt)).toEqual([
+      Duration.seconds(1),
+      Duration.seconds(2),
+      Duration.seconds(5),
+      Duration.seconds(15),
+      Duration.seconds(15),
+    ]);
+  });
+
+  it.effect("rejects non-loopback api_origin values before connecting or minting tickets", () =>
+    Effect.gen(function* () {
+      const mock = yield* startMockGateway({ overrideApiOrigin: "http://example.com:8080" });
+      const result = yield* Effect.gen(function* () {
+        const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+        const wsExit = yield* Effect.exit(bridge.wsRpc("ping"));
+        const httpExit = yield* Effect.exit(
+          bridge.httpJson({ method: "GET", path: "/api/health" }),
+        );
+        return { wsExit, httpExit };
+      }).pipe(Effect.provide(makeBridgeLayer(mock.hermesHome)));
+
+      expect(Exit.isFailure(result.wsExit)).toBe(true);
+      if (Exit.isFailure(result.wsExit)) {
+        expect(Option.getOrUndefined(Exit.findErrorOption(result.wsExit))?.code).toBe("protocol");
+      }
+      expect(Exit.isFailure(result.httpExit)).toBe(true);
+      if (Exit.isFailure(result.httpExit)) {
+        expect(Option.getOrUndefined(Exit.findErrorOption(result.httpExit))?.code).toBe("protocol");
+      }
+      expect(mock.controlRequests.filter((r) => r.verb === "session-ticket")).toHaveLength(0);
+    }),
+  );
+
+  it.effect("does not retry without via when session-ticket fails with an unrelated error", () =>
+    Effect.gen(function* () {
+      const mock = yield* startMockGateway({
+        rejectViaOnce: true,
+        viaErrorMessage: "PermissionError: invalid bootstrap parameters (custom)",
+      });
+      // Control check: exact prefix matches -> retry works; unrelated message -> no retry
+      const unrelated = yield* startMockGateway({
+        rejectViaOnce: true,
+        viaErrorMessage: "PermissionError: denied",
+      });
+
+      const unrelatedExit = yield* Effect.gen(function* () {
+        const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+        return yield* Effect.exit(bridge.wsRpc("ping"));
+      }).pipe(Effect.provide(makeBridgeLayer(unrelated.hermesHome)));
+
+      expect(Exit.isFailure(unrelatedExit)).toBe(true);
+      expect(unrelated.controlRequests.filter((r) => r.verb === "session-ticket")).toHaveLength(1);
+
+      const prefixed = yield* Effect.gen(function* () {
+        const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+        return yield* bridge.wsRpc<{ readonly method: string }>("ping");
+      }).pipe(Effect.provide(makeBridgeLayer(mock.hermesHome)));
+      expect(prefixed.method).toBe("ping");
+      expect(mock.controlRequests.filter((r) => r.verb === "session-ticket")).toHaveLength(2);
+    }),
+  );
+
+  it.effect(
+    "invalidates cachedIdentity and re-identifies once after gateway restart or HTTP 401",
+    () =>
+      Effect.gen(function* () {
+        const restarted = yield* startMockGateway({ rejectStaleTicketInstance: true });
+        yield* Effect.gen(function* () {
+          const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+          const first = yield* bridge.httpJson<{ readonly ok: boolean }>({
+            method: "GET",
+            path: "/api/status",
+          });
+          expect(first.ok).toBe(true);
+
+          restarted.simulateRestart("gw-test-instance-2");
+          const second = yield* bridge.httpJson<{ readonly ok: boolean }>({
+            method: "GET",
+            path: "/api/status",
+          });
+          expect(second.ok).toBe(true);
+        }).pipe(Effect.provide(makeBridgeLayer(restarted.hermesHome)));
+
+        const identifyCount = restarted.controlRequests.filter((r) => r.verb === "identify").length;
+        expect(identifyCount).toBeGreaterThanOrEqual(2);
+        const ticketInstanceIds = restarted.controlRequests
+          .filter((r) => r.verb === "session-ticket")
+          .map((r) => r.instance_id);
+        expect(ticketInstanceIds).toContain("gw-test-instance-2");
+
+        const unauthorized = yield* startMockGateway();
+        yield* Effect.gen(function* () {
+          const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+          const first = yield* bridge.httpJson<{ readonly ok: boolean }>({
+            method: "GET",
+            path: "/api/status",
+          });
+          expect(first.ok).toBe(true);
+
+          unauthorized.rejectNextHttpStatus(401);
+          const second = yield* bridge.httpJson<{ readonly ok: boolean }>({
+            method: "GET",
+            path: "/api/status",
+          });
+          expect(second.ok).toBe(true);
+        }).pipe(Effect.provide(makeBridgeLayer(unauthorized.hermesHome)));
+        expect(unauthorized.httpRequests).toHaveLength(3);
+      }),
   );
 });

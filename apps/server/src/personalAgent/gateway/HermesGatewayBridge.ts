@@ -43,7 +43,13 @@ const RECONNECT_DELAYS = [
   Duration.seconds(5),
   Duration.seconds(15),
 ] as const;
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
 const encodeJsonString = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const isHermesGatewayError = Schema.is(HermesGatewayError);
+
+export interface HermesGatewayBridgeOptions {
+  readonly onEventSubscribed?: () => void;
+}
 
 export interface HermesGatewayHttpJsonInput {
   readonly method: HermesGatewayHttpMethod;
@@ -88,7 +94,7 @@ interface CachedIdentity {
   readonly primaryProfileId: string;
 }
 
-function toWebSocketUrl(apiOrigin: string): Effect.Effect<string, HermesGatewayError> {
+function parseLoopbackOrigin(apiOrigin: string): Effect.Effect<URL, HermesGatewayError> {
   let parsed: URL;
   try {
     parsed = new URL(apiOrigin);
@@ -101,11 +107,7 @@ function toWebSocketUrl(apiOrigin: string): Effect.Effect<string, HermesGatewayE
       }),
     );
   }
-  if (parsed.protocol === "http:") {
-    parsed.protocol = "ws:";
-  } else if (parsed.protocol === "https:") {
-    parsed.protocol = "wss:";
-  } else {
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return Effect.fail(
       new HermesGatewayError({
         code: "protocol",
@@ -113,7 +115,24 @@ function toWebSocketUrl(apiOrigin: string): Effect.Effect<string, HermesGatewayE
       }),
     );
   }
-  return Effect.succeed(`${parsed.origin}/api/ws`);
+  if (!LOOPBACK_HOSTNAMES.has(parsed.hostname.toLowerCase())) {
+    return Effect.fail(
+      new HermesGatewayError({
+        code: "protocol",
+        detail: `Hermes gateway api_origin must be loopback, got '${parsed.hostname}'.`,
+      }),
+    );
+  }
+  return Effect.succeed(parsed);
+}
+
+function toWebSocketUrl(apiOrigin: string): Effect.Effect<string, HermesGatewayError> {
+  return parseLoopbackOrigin(apiOrigin).pipe(
+    Effect.map((parsed) => {
+      parsed.protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+      return `${parsed.origin}/api/ws`;
+    }),
+  );
 }
 
 function mintInteractiveTicket(
@@ -132,7 +151,9 @@ function mintInteractiveTicket(
     via: "dashboard-login",
   }).pipe(
     Effect.catchIf(
-      (error) => error.detail.includes("invalid bootstrap parameters"),
+      (error) =>
+        error.code === "protocol" &&
+        error.detail.includes("PermissionError: invalid bootstrap parameters"),
       () =>
         queryControlVerb<HermesGatewaySessionTicketResponse>(
           socketPath,
@@ -158,31 +179,46 @@ function sendLoopbackHttpJson<Res>(input: {
       }),
     );
   }
-  let baseUrl: URL;
-  let targetUrl: URL;
-  try {
-    baseUrl = new URL(input.apiOrigin);
-    targetUrl = new URL(input.path, baseUrl);
-  } catch (cause) {
-    return Effect.fail(
-      new HermesGatewayError({
-        code: "http",
-        detail: `Invalid Hermes gateway HTTP URL '${input.path}'.`,
-        cause,
-      }),
-    );
-  }
-  if (
-    targetUrl.origin !== baseUrl.origin ||
-    (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:")
-  ) {
-    return Effect.fail(
-      new HermesGatewayError({
-        code: "http",
-        detail: `Hermes gateway HTTP path '${input.path}' escaped api_origin.`,
-      }),
-    );
-  }
+  return Effect.flatMap(parseLoopbackOrigin(input.apiOrigin), (baseUrl) => {
+    let targetUrl: URL;
+    try {
+      targetUrl = new URL(input.path, baseUrl);
+    } catch (cause) {
+      return Effect.fail(
+        new HermesGatewayError({
+          code: "http",
+          detail: `Invalid Hermes gateway HTTP URL '${input.path}'.`,
+          cause,
+        }),
+      );
+    }
+    if (
+      targetUrl.origin !== baseUrl.origin ||
+      (targetUrl.protocol !== "http:" && targetUrl.protocol !== "https:")
+    ) {
+      return Effect.fail(
+        new HermesGatewayError({
+          code: "http",
+          detail: `Hermes gateway HTTP path '${input.path}' escaped api_origin.`,
+        }),
+      );
+    }
+    return executeLoopbackHttpJson<Res>({
+      targetUrl,
+      method: input.method,
+      ticket: input.ticket,
+      body: input.body,
+    });
+  });
+}
+
+function executeLoopbackHttpJson<Res>(input: {
+  readonly targetUrl: URL;
+  readonly method: HermesGatewayHttpMethod;
+  readonly ticket: string;
+  readonly body?: unknown;
+}): Effect.Effect<Res, HermesGatewayError> {
+  const { targetUrl } = input;
 
   const encodedBody =
     input.body !== undefined ? Buffer.from(JSON.stringify(input.body), "utf8") : undefined;
@@ -340,15 +376,17 @@ function rejectAllPending(pending: Map<number, PendingRpc>, error: HermesGateway
   pending.clear();
 }
 
+export const reconnectDelayForAttempt = (attempt: number): Duration.Duration =>
+  RECONNECT_DELAYS[Math.min(Math.max(0, attempt - 1), RECONNECT_DELAYS.length - 1)] ??
+  Duration.seconds(15);
+
 const reconnectSchedule = Schedule.spaced(Duration.seconds(1)).pipe(
-  Schedule.modifyDelay(({ attempt }) =>
-    Effect.succeed(
-      RECONNECT_DELAYS[Math.min(attempt, RECONNECT_DELAYS.length - 1)] ?? Duration.seconds(15),
-    ),
-  ),
+  Schedule.modifyDelay(({ attempt }) => Effect.succeed(reconnectDelayForAttempt(attempt))),
 );
 
-const make = Effect.gen(function* () {
+const make = Effect.fn("HermesGatewayBridge.make")(function* (
+  options?: HermesGatewayBridgeOptions,
+) {
   const pathApi = yield* Path.Path;
   const homeDir = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
@@ -405,6 +443,7 @@ const make = Effect.gen(function* () {
         detail: "Hermes gateway identify response is missing instance_id or api_origin.",
       });
     }
+    yield* parseLoopbackOrigin(identity.api_origin);
     const primaryProfileId =
       Array.isArray(identity.served_profiles) &&
       typeof identity.served_profiles[0] === "string" &&
@@ -459,16 +498,16 @@ const make = Effect.gen(function* () {
         const isDraining = code === DRAIN_CLOSE_CODE;
         if (activeSession?.ws === ws) {
           activeSession = null;
-        }
-        if (isDraining) {
-          setStatus("draining");
-          publishEvent({
-            method: "gateway.draining",
-            params: { code, reason: reasonText },
-            receivedAt: DateTime.formatIso(DateTime.nowUnsafe()),
-          });
-        } else if (!closed) {
-          setStatus("offline");
+          if (isDraining) {
+            setStatus("draining");
+            publishEvent({
+              method: "gateway.draining",
+              params: { code, reason: reasonText },
+              receivedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+            });
+          } else if (!closed) {
+            setStatus("offline");
+          }
         }
         rejectAllPending(
           pending,
@@ -739,10 +778,10 @@ const make = Effect.gen(function* () {
     params?: Record<string, unknown>,
   ) => wsRpcUntyped(method, params) as Effect.Effect<Res, HermesGatewayError>;
 
-  const httpJsonUntyped = Effect.fn("HermesGatewayBridge.httpJson")(function* (
+  const attemptHttpJson = Effect.fn("HermesGatewayBridge.attemptHttpJson")(function* (
+    resolved: CachedIdentity,
     input: HermesGatewayHttpJsonInput,
   ) {
-    const resolved = cachedIdentity ?? (yield* resolveIdentity());
     const profileId = input.profileId ?? resolved.primaryProfileId;
     const purpose = input.purpose ?? "native-http";
 
@@ -755,19 +794,22 @@ const make = Effect.gen(function* () {
         purpose,
       },
     ).pipe(
-      Effect.tapError((err) =>
+      Effect.tapError(() =>
         Effect.sync(() => {
-          if (err.code === "offline") {
-            cachedIdentity = null;
-          }
+          cachedIdentity = null;
         }),
       ),
+      Effect.mapError((error) => ({ stage: "ticket" as const, error })),
     );
 
     if (typeof ticketResponse.ticket !== "string" || ticketResponse.ticket.trim().length === 0) {
-      return yield* new HermesGatewayError({
-        code: "auth",
-        detail: "Hermes gateway did not return a single-use HTTP ticket.",
+      cachedIdentity = null;
+      return yield* Effect.fail({
+        stage: "ticket" as const,
+        error: new HermesGatewayError({
+          code: "auth",
+          detail: "Hermes gateway did not return a single-use HTTP ticket.",
+        }),
       });
     }
 
@@ -780,11 +822,36 @@ const make = Effect.gen(function* () {
     }).pipe(
       Effect.tapError((err) =>
         Effect.sync(() => {
-          if (err.code === "offline") {
+          if (err.code === "offline" || err.status === 401 || err.status === 403) {
             cachedIdentity = null;
           }
         }),
       ),
+      Effect.mapError((error) => ({ stage: "http" as const, error })),
+    );
+  });
+
+  const httpJsonUntyped = Effect.fn("HermesGatewayBridge.httpJson")(function* (
+    input: HermesGatewayHttpJsonInput,
+  ) {
+    const usedCached = cachedIdentity !== null;
+    const resolved = cachedIdentity ?? (yield* resolveIdentity());
+
+    return yield* attemptHttpJson(resolved, input).pipe(
+      Effect.catchIf(
+        (failure) =>
+          usedCached &&
+          (failure.stage === "ticket" ||
+            failure.error.status === 401 ||
+            failure.error.status === 403),
+        () =>
+          resolveIdentity().pipe(
+            Effect.flatMap((fresh) =>
+              attemptHttpJson(fresh, input).pipe(Effect.mapError((retry) => retry.error)),
+            ),
+          ),
+      ),
+      Effect.mapError((failure) => (isHermesGatewayError(failure) ? failure : failure.error)),
     );
   });
 
@@ -792,12 +859,25 @@ const make = Effect.gen(function* () {
     input: HermesGatewayHttpJsonInput,
   ) => httpJsonUntyped(input) as Effect.Effect<Res, HermesGatewayError>;
 
+  const events: Stream.Stream<HermesGatewayEvent> =
+    options?.onEventSubscribed === undefined
+      ? Stream.fromPubSub(eventsPubSub)
+      : Stream.unwrap(
+          Effect.map(PubSub.subscribe(eventsPubSub), (subscription) => {
+            options.onEventSubscribed?.();
+            return Stream.fromSubscription(subscription);
+          }),
+        );
+
   return HermesGatewayBridge.of({
     getStatus,
     wsRpc,
     httpJson,
-    events: Stream.fromPubSub(eventsPubSub),
+    events,
   });
 });
 
-export const layer = Layer.effect(HermesGatewayBridge, make);
+export const makeLayer = (options?: HermesGatewayBridgeOptions) =>
+  Layer.effect(HermesGatewayBridge, make(options));
+
+export const layer = makeLayer();
