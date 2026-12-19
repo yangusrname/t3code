@@ -61,6 +61,16 @@ function ChatsEmptyDetail() {
 function CodeEmptyDetail() {
   const m = useMessages();
   const list = useAtomValue(forgeListAtom);
+  if (list === "projects") {
+    return (
+      <EmptyDetailFrame
+        headerTitle={m(msg("Projects"))}
+        icon="sidebar.left"
+        title={m(msg("Select a project"))}
+        detail={m(msg("Choose a project from the sidebar to start a coding chat."))}
+      />
+    );
+  }
   if (list === "workflows") {
     return (
       <EmptyDetailFrame

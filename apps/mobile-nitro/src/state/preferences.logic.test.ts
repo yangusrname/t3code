@@ -145,6 +145,17 @@ describe("decodePreferences", () => {
     } as const;
     expect(decodePreferences(encodePreferences(preferences))).toEqual(preferences);
   });
+
+  it("migrates legacy navigation tab arrays without duplicates and never hides hub", () => {
+    const decoded = decodePreferences(
+      JSON.stringify({
+        navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
+        hiddenNavigationTabs: ["usage", "pullRequests", "issues", "unknown"],
+      }),
+    );
+    expect(decoded.navigationTabOrder).toEqual(["chats", "code", "hub"]);
+    expect(decoded.hiddenNavigationTabs).toEqual(["code"]);
+  });
 });
 
 describe("appearance helpers", () => {

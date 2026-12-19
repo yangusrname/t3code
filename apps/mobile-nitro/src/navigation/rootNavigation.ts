@@ -24,7 +24,7 @@ import {
   takeThreadPromptLink,
 } from "../features/prompt-links/threadPromptLink.ts";
 import { t3Platform } from "../platform/native.ts";
-import { selectCodeTabSection } from "../features/code/CodeTabScreen.tsx";
+import { selectForgeList } from "../features/forge/forgeList.tsx";
 import type { TabRoutes } from "../routes.ts";
 import { environmentCatalog, environmentPresentations } from "../state/environments.ts";
 import { beginNewChat } from "../state/newChat.ts";
@@ -412,12 +412,12 @@ export function openAppLink(link: AppLink): void {
       showDetailInTab("HubTab", { name: "Usage" }, [], (route) => route.name === "Usage");
       return;
     case "workflows":
-      showDetailInTab(
-        hasTab("CodeTab") ? "CodeTab" : "HubTab",
-        { name: "Workflows" },
-        [],
-        (route) => route.name === "Workflows",
-      );
+      if (hasTab("CodeTab")) {
+        selectForgeList("workflows");
+        container.navigate("Tabs", { screen: "CodeTab" });
+      } else {
+        showDetailInTab("HubTab", { name: "Workflows" }, [], (route) => route.name === "Workflows");
+      }
       return;
     case "workflow-run": {
       const params = {
@@ -541,7 +541,7 @@ export function openAppLink(link: AppLink): void {
         number: link.number,
         title: `#${link.number}`,
       };
-      selectCodeTabSection("pulls");
+      selectForgeList("pulls");
       showDetailInTab(
         hasTab("CodeTab") ? "CodeTab" : "HubTab",
         { name: "PullRequest", params },
@@ -564,7 +564,7 @@ export function openAppLink(link: AppLink): void {
         issueKey: link.issueKey,
         title: `#${link.issueKey}`,
       };
-      selectCodeTabSection("issues");
+      selectForgeList("issues");
       const targetTab: keyof TabRoutes = hasTab("CodeTab") ? "CodeTab" : "HubTab";
       showDetailInTab(
         targetTab,

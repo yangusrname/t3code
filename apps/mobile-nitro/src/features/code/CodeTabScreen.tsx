@@ -4,7 +4,6 @@ import {
   type ProjectGroup,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { Atom } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -15,7 +14,6 @@ import type { DetailRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { beginNewChat, selectNewChatProject } from "../../state/newChat.ts";
 import { projectGroupsAtom } from "../../state/projects.ts";
-import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
@@ -24,21 +22,16 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { forgeListAtom, selectForgeList, useForgeListTitle } from "../forge/forgeList.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { Hairline } from "../personalAgent/PersonalAgentHubShared.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
-
-export type CodeTabSection = "projects" | "pulls" | "issues";
-
-export const codeTabSectionAtom = Atom.make<CodeTabSection>("projects").pipe(Atom.keepAlive);
-
-export function selectCodeTabSection(section: CodeTabSection): void {
-  appAtomRegistry.set(codeTabSectionAtom, section);
-}
+import { WorkflowsScreen } from "../workflows/WorkflowsScreen.tsx";
 
 function ProjectsSectionView() {
   const theme = useTheme();
   const m = useMessages();
+  const forgeTitle = useForgeListTitle("projects");
   const insets = useSafeArea(...(Platform.OS === "android" ? (["bottom"] as const) : []));
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const groups = useAtomValue(projectGroupsAtom);
@@ -70,12 +63,7 @@ function ProjectsSectionView() {
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <NavigationBar
-        title={{
-          text: m(msg({ context: "navigation tab, projects, pull requests, and issues" })`Code`),
-        }}
-        railCompose
-      />
+      <NavigationBar title={forgeTitle} railCompose />
       <ScrollPage
         gap={20}
         paddingTop={8}
@@ -157,8 +145,7 @@ function ProjectsSectionView() {
 export function CodeTabScreen() {
   const theme = useTheme();
   const m = useMessages();
-  const insets = useSafeArea(...(Platform.OS === "android" ? (["top"] as const) : []));
-  const section = useAtomValue(codeTabSectionAtom);
+  const section = useAtomValue(forgeListAtom);
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
@@ -166,7 +153,7 @@ export function CodeTabScreen() {
         layout={{
           paddingLeft: 16,
           paddingRight: 16,
-          paddingTop: (Platform.OS === "android" ? insets.top : 0) + 8,
+          paddingTop: 8,
           paddingBottom: 8,
         }}
         style={{ background: theme.screen }}
@@ -175,14 +162,21 @@ export function CodeTabScreen() {
           compact
           options={[
             { value: "projects" as const, label: m(msg("Projects")) },
-            { value: "pulls" as const, label: m(msg("Pull requests")) },
+            {
+              value: "pulls" as const,
+              label: m(msg({ context: "navigation tab, pull requests" })`PRs`),
+            },
             {
               value: "issues" as const,
               label: m(msg({ context: "screen title, list of issues" })`Issues`),
             },
+            {
+              value: "workflows" as const,
+              label: m(msg({ context: "navigation tab, durable workflow runs" })`Workflows`),
+            },
           ]}
           selected={section}
-          onSelect={selectCodeTabSection}
+          onSelect={selectForgeList}
         />
       </View>
       <View layout={{ flex: 1 }}>
@@ -190,8 +184,10 @@ export function CodeTabScreen() {
           <ProjectsSectionView />
         ) : section === "pulls" ? (
           <PullRequestsScreen />
-        ) : (
+        ) : section === "issues" ? (
           <IssuesScreen />
+        ) : (
+          <WorkflowsScreen />
         )}
       </View>
     </View>

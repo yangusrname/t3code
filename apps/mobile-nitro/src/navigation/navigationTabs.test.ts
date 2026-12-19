@@ -38,10 +38,14 @@ describe("navigationTabs", () => {
     ]);
   });
 
-  it("toggles visibility and handles legacy hidden tab keys", () => {
+  it("toggles visibility and handles legacy hidden tab keys without hiding hub", () => {
     const hidden = toggleNavigationTabVisibility([], "agents");
     expect(resolveHiddenNavigationTabs(hidden)).toEqual(["agents"]);
-    expect(resolveHiddenNavigationTabs(["pullRequests", "issues", "unknown"])).toEqual(["code"]);
+    expect(resolveHiddenNavigationTabs(["usage", "pullRequests", "issues", "unknown"])).toEqual([
+      "code",
+    ]);
+    expect(toggleNavigationTabVisibility([], "hub")).toEqual([]);
+    expect(visibleNavigationTabs(undefined, ["usage"])).toEqual(["chats", "agents", "code", "hub"]);
     expect(enabledNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual(["chats", "code", "hub"]);
     expect(visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual(["chats", "code", "hub"]);
     expect(overflowNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).toEqual([]);

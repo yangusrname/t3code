@@ -71,7 +71,7 @@ export function moveNavigationTab(
 }
 
 export function resolveHiddenNavigationTabs(saved?: readonly unknown[]): readonly NavigationTab[] {
-  return migrateSavedTabs(saved);
+  return migrateSavedTabs(saved).filter((tab) => tab !== "hub");
 }
 
 export function toggleNavigationTabVisibility(
@@ -79,6 +79,7 @@ export function toggleNavigationTabVisibility(
   tab: NavigationTab,
 ): readonly NavigationTab[] {
   const hidden = resolveHiddenNavigationTabs(saved);
+  if (tab === "hub") return hidden;
   return hidden.includes(tab) ? hidden.filter((candidate) => candidate !== tab) : [...hidden, tab];
 }
 

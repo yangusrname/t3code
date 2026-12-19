@@ -26,6 +26,7 @@ import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileThem
 import {
   migrateLegacyTabKey,
   NAVIGATION_TAB_ORDER,
+  resolveHiddenNavigationTabs,
   type NavigationTab,
 } from "../navigation/navigationTabs.ts";
 
@@ -537,7 +538,9 @@ export function decodePreferences(raw: string | undefined): Preferences {
       DEFAULT_PREFERENCES.lastThreadProject,
     ),
     navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
-    hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
+    hiddenNavigationTabs: resolveHiddenNavigationTabs(
+      Array.isArray(record.hiddenNavigationTabs) ? record.hiddenNavigationTabs : undefined,
+    ),
     threadSwipes: fieldOr(ThreadSwipePreferences, record.threadSwipes, DEFAULT_THREAD_SWIPES),
     threadRowLayout: decodeThreadRowLayout(record.threadRowLayout),
     threadRowLayoutSetAt: stringOr(
