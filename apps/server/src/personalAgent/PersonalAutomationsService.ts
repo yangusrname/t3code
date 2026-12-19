@@ -1091,22 +1091,24 @@ const make = Effect.gen(function* () {
     const settings = yield* readSettings;
     let projectId = settings.personalAgent.projectId;
     let instanceId = selectInstanceIdForProfile(settings, normalizedProfileId);
-    const targetInstance = settings.providerInstances[instanceId];
-    const needsEnsure =
-      projectId === null ||
-      !isHermesProviderInstance(targetInstance) ||
-      (normalizedProfileId !== undefined &&
-        instanceId !== ProviderInstanceId.make(`acp-hermes-${normalizedProfileId}`));
+    const hasExpectedHermesInstance =
+      normalizedProfileId !== undefined
+        ? isHermesProviderInstance(
+            settings.providerInstances[
+              ProviderInstanceId.make(`acp-hermes-${normalizedProfileId}`)
+            ],
+          )
+        : isHermesProviderInstance(settings.providerInstances[instanceId]);
 
-    if (needsEnsure) {
+    if (projectId === null || !hasExpectedHermesInstance) {
       const ensured = yield* personalAgent
-        .ensure({
+        .ensureWorkspaceAndProvider({
           autoConfigureHermes: true,
           ...(normalizedProfileId !== undefined ? { profileId: normalizedProfileId } : {}),
         })
         .pipe(
           Effect.mapError((cause) =>
-            toIoError("Failed to prepare personal agent project for inbox continuation.", cause),
+            toIoError("Failed to prepare personal agent workspace for inbox continuation.", cause),
           ),
         );
       projectId = ensured.projectId;

@@ -25,6 +25,7 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AcpRegistrySessions from "../provider/AcpRegistrySessions.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as DirectPushService from "../push/DirectPushService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -121,6 +122,13 @@ function makeAutomationsTestLayer(options: {
     method: string,
     params?: Record<string, unknown>,
   ) => Effect.Effect<unknown, HermesGatewayError>;
+  readonly ensureWorkspaceAndProvider?: (input?: {
+    readonly profileId?: string;
+    readonly autoConfigureHermes?: boolean;
+  }) => Effect.Effect<{
+    readonly projectId: ProjectId;
+    readonly providerInstanceId: ProviderInstanceId;
+  }>;
   readonly ensure?: (input: {
     readonly profileId?: string;
     readonly autoConfigureHermes?: boolean;
@@ -278,6 +286,18 @@ function makeAutomationsTestLayer(options: {
   } as unknown as AcpRegistrySessions.AcpRegistrySessions["Service"]);
 
   const personalAgentLayer = Layer.succeed(PersonalAgentService.PersonalAgentService, {
+    ensureWorkspaceAndProvider: (input?: {
+      readonly profileId?: string;
+      readonly autoConfigureHermes?: boolean;
+    }) =>
+      options.ensureWorkspaceAndProvider
+        ? options.ensureWorkspaceAndProvider(input)
+        : Effect.succeed({
+            projectId,
+            providerInstanceId: ProviderInstanceId.make(
+              input?.profileId ? `acp-hermes-${input.profileId}` : "acp-hermes",
+            ),
+          }),
     ensure: (input: { readonly profileId?: string; readonly autoConfigureHermes?: boolean }) =>
       options.ensure
         ? options.ensure(input)
@@ -596,10 +616,11 @@ describe("PersonalAutomationsService", () => {
         const fs = yield* FileSystem.FileSystem;
         const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-automations-inbox-" });
         const wsCalls: Array<{ method: string; params?: Record<string, unknown> }> = [];
-        const ensureCalls: Array<{
+        const ensureWorkspaceCalls: Array<{
           readonly profileId?: string;
           readonly autoConfigureHermes?: boolean;
         }> = [];
+        const ensureThreadCalls: Array<unknown> = [];
         const importedCalls: Array<{
           projectId: ProjectId;
           instanceId: ProviderInstanceId;
@@ -630,10 +651,17 @@ describe("PersonalAutomationsService", () => {
               personalProjectId: null,
               gatewayStatus: "connected",
               pushAlerts,
-              ensure: (input) => {
-                ensureCalls.push(input);
+              ensureWorkspaceAndProvider: (input) => {
+                ensureWorkspaceCalls.push(input ?? {});
                 return Effect.succeed({
-                  threadId: ThreadId.make("ensured-thread"),
+                  projectId: ProjectId.make("project-ensured"),
+                  providerInstanceId: ProviderInstanceId.make("acp-hermes-researcher"),
+                });
+              },
+              ensure: (input) => {
+                ensureThreadCalls.push(input);
+                return Effect.succeed({
+                  threadId: ThreadId.make("spurious-blank-thread"),
                   projectId: ProjectId.make("project-ensured"),
                   providerInstanceId: ProviderInstanceId.make("acp-hermes-researcher"),
                   displayName: "Hermes (researcher)",
@@ -710,7 +738,10 @@ describe("PersonalAutomationsService", () => {
         expect(pushAlerts).toHaveLength(1);
         expect(pushAlerts[0]?.title).toBe("Breaking Alert");
 
-        expect(ensureCalls).toEqual([{ autoConfigureHermes: true, profileId: "researcher" }]);
+        expect(ensureWorkspaceCalls).toEqual([
+          { autoConfigureHermes: true, profileId: "researcher" },
+        ]);
+        expect(ensureThreadCalls).toEqual([]);
         expect(result.readRes).toEqual({ sessionId: "inbox-sess-1", unread: false });
         expect(result.continued).toEqual({ threadId: ThreadId.make("t3-thread-inbox-1") });
         expect(importedCalls).toHaveLength(1);
@@ -775,6 +806,157 @@ describe("PersonalAutomationsService", () => {
         expect(err.code).toBe("io");
         expect(err.detail).toContain("acp-hermes");
         expect(wsCalls).toEqual([]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "secondary-profile continueInboxItem with null projectId persists projectId and creates zero blank threads",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-automations-real-pa-" });
+        const fakeBinDir = path.join(homeDir, ".local", "bin");
+        yield* fs.makeDirectory(fakeBinDir, { recursive: true });
+        yield* fs.writeFileString(path.join(fakeBinDir, "hermes"), "#!/bin/sh\nexit 0\n");
+
+        const dispatchedThreadCommands: Array<unknown> = [];
+        const createdProjectId = ProjectId.make("project-work-created");
+        const importedThreadId = ThreadId.make("t3-imported-only-1");
+        const importedCalls: Array<{
+          readonly projectId: ProjectId;
+          readonly instanceId: ProviderInstanceId;
+          readonly sessionId: string;
+        }> = [];
+
+        const settingsLayer = ServerSettings.ServerSettingsService.layerTest({
+          personalAgent: {
+            projectId: null,
+            threadId: null,
+            providerInstanceId: null,
+            defaultCronBackend: "hermes",
+          },
+        });
+        const projectsLayer = Layer.succeed(ProjectService.ProjectService, {
+          getById: (id: ProjectId) =>
+            id === createdProjectId
+              ? Effect.succeedSome({ id, workspaceRoot: path.join(homeDir, "work") } as never)
+              : Effect.succeedNone,
+          getByWorkspaceRoot: () => Effect.succeedNone,
+          list: () => Effect.succeed([]),
+          create: () => Effect.succeed({ id: createdProjectId } as never),
+        } as unknown as ProjectService.ProjectService["Service"]);
+        const threadsLayer = Layer.succeed(ThreadManagement.ThreadManagementService, {
+          dispatch: (command: unknown) => {
+            dispatchedThreadCommands.push(command);
+            return Effect.succeed({} as never);
+          },
+          listProjectThreads: () => Effect.succeed([]),
+          getThreadSnapshot: () => Effect.fail(new Error("no thread") as never),
+        } as unknown as ThreadManagement.ThreadManagementService["Service"]);
+        const scheduledLayer = Layer.succeed(ScheduledTaskService.ScheduledTaskService, {
+          list: () => Effect.succeed({ tasks: [] } as never),
+        } as unknown as ScheduledTaskService.ScheduledTaskService["Service"]);
+        const processRunnerLayer = Layer.succeed(ProcessRunner.ProcessRunner, {
+          run: () =>
+            Effect.succeed({
+              stdout: "",
+              stderr: "",
+              code: ChildProcessSpawner.ExitCode(0),
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            }),
+        });
+        const bridgeLayer = Layer.succeed(HermesGatewayBridge.HermesGatewayBridge, {
+          getStatus: () => Effect.succeed("connected"),
+          wsRpc: <Res = unknown>(method: string) =>
+            Effect.succeed(
+              (method === "session.resume"
+                ? { session_id: "inbox-sec-1" }
+                : { admission_id: "adm-sec-1" }) as Res,
+            ),
+          httpJson: <Res = unknown>() =>
+            Effect.fail(
+              new HermesGatewayError({ code: "offline", detail: "unused" }),
+            ) as Effect.Effect<Res, HermesGatewayError>,
+          events: Stream.empty as Stream.Stream<HermesGatewayEvent>,
+        });
+        const acpSessionsLayer = Layer.succeed(AcpRegistrySessions.AcpRegistrySessions, {
+          project: (id: ProjectId) =>
+            Effect.succeed({ id, workspaceRoot: path.join(homeDir, "work") }),
+          sessionManager: () =>
+            Effect.succeed({
+              instance: {
+                driverKind: ProviderDriverKind.make("acpRegistry"),
+                snapshot: {
+                  getSnapshot: Effect.succeed({
+                    nativeSessions: { canLoad: true, canResume: true },
+                  }),
+                },
+              },
+            }),
+          findOwner: () => Effect.succeed(null),
+          importSession: (input: {
+            readonly projectId: ProjectId;
+            readonly instanceId: ProviderInstanceId;
+            readonly sessionId: string;
+          }) => {
+            importedCalls.push(input);
+            return Effect.succeed({ threadId: importedThreadId, imported: true });
+          },
+        } as unknown as AcpRegistrySessions.AcpRegistrySessions["Service"]);
+        const pushLayer = Layer.succeed(DirectPushService.DirectPushService, {
+          sendAlert: () => Effect.succeed({ sent: 0, pruned: 0 }),
+        } as unknown as DirectPushService.DirectPushService["Service"]);
+
+        const baseDeps = Layer.mergeAll(
+          settingsLayer,
+          projectsLayer,
+          threadsLayer,
+          scheduledLayer,
+          processRunnerLayer,
+          bridgeLayer,
+          acpSessionsLayer,
+          pushLayer,
+          Layer.succeed(HostProcess.HomeDirectory, homeDir),
+          Layer.succeed(HostProcess.Environment, {}),
+          Layer.succeed(HostProcess.Platform, "linux" as NodeJS.Platform),
+        ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+        const testLayer = PersonalAutomationsService.layer.pipe(
+          Layer.provideMerge(PersonalAgentService.layer.pipe(Layer.provideMerge(baseDeps))),
+        );
+
+        const outcome = yield* Effect.gen(function* () {
+          const automations = yield* PersonalAutomationsService.PersonalAutomationsService;
+          const settingsService = yield* ServerSettings.ServerSettingsService;
+          const continued = yield* automations.continueInboxItem({
+            profileId: "researcher",
+            sessionId: "inbox-sec-1",
+            replyText: "Follow up on research brief",
+          });
+          const savedSettings = yield* settingsService.getSettings;
+          return { continued, savedSettings };
+        }).pipe(Effect.provide(testLayer));
+
+        expect(outcome.continued).toEqual({ threadId: importedThreadId });
+        expect(dispatchedThreadCommands).toEqual([]);
+        expect(outcome.savedSettings.personalAgent.projectId).toBe(createdProjectId);
+        expect(outcome.savedSettings.personalAgent.threadId).toBeNull();
+        expect(
+          outcome.savedSettings.providerInstances[ProviderInstanceId.make("acp-hermes-researcher")],
+        ).toBeDefined();
+        expect(importedCalls).toEqual([
+          {
+            projectId: createdProjectId,
+            instanceId: ProviderInstanceId.make("acp-hermes-researcher"),
+            sessionId: "inbox-sec-1",
+            title: "Inbox Follow-up",
+          },
+        ]);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

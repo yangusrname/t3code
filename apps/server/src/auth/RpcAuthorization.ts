@@ -120,6 +120,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.hermesGetDelegationRouting]: AuthOrchestrationReadScope,
   [WS_METHODS.hermesListRooms]: AuthOrchestrationReadScope,
   [WS_METHODS.hermesGetRoomLog]: AuthOrchestrationReadScope,
+  [WS_METHODS.controlTowerGetSnapshot]: AuthOrchestrationReadScope,
+  [WS_METHODS.controlTowerGetSubagentTail]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneDeviceListDevices]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneDeviceListAuditLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.toolsList]: AuthOrchestrationReadScope,

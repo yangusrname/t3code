@@ -1,4 +1,16 @@
 import {
+  ControlTowerInterruptInput,
+  ControlTowerInterruptResult,
+  ControlTowerRespondInput,
+  ControlTowerRespondResult,
+  ControlTowerSnapshot,
+  ControlTowerSnapshotInput,
+  ControlTowerSteerInput,
+  ControlTowerSteerResult,
+  ControlTowerSubagentTailInput,
+  ControlTowerSubagentTailResult,
+} from "./agentControlTower.ts";
+import {
   PhoneDeviceAuditLogsResult,
   PhoneDeviceError,
   PhoneDeviceListResult,
@@ -830,6 +842,11 @@ export const WS_METHODS = {
   hermesSendRoomMessage: "hermes.sendRoomMessage",
   hermesStopRoom: "hermes.stopRoom",
   hermesApproveRoom: "hermes.approveRoom",
+  controlTowerGetSnapshot: "controlTower.getSnapshot",
+  controlTowerRespondNeedsYou: "controlTower.respondNeedsYou",
+  controlTowerGetSubagentTail: "controlTower.getSubagentTail",
+  controlTowerSteerAgent: "controlTower.steerAgent",
+  controlTowerInterruptAgent: "controlTower.interruptAgent",
   directPushRegisterDevice: "directPush.registerDevice",
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
@@ -1749,6 +1766,36 @@ const WsHermesApproveRoomRpc = Rpc.make(WS_METHODS.hermesApproveRoom, {
   payload: HermesApproveRoomInput,
   success: HermesApproveRoomResult,
   error: Schema.Union([HermesGatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerGetSnapshotRpc = Rpc.make(WS_METHODS.controlTowerGetSnapshot, {
+  payload: ControlTowerSnapshotInput,
+  success: ControlTowerSnapshot,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerRespondNeedsYouRpc = Rpc.make(WS_METHODS.controlTowerRespondNeedsYou, {
+  payload: ControlTowerRespondInput,
+  success: ControlTowerRespondResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerGetSubagentTailRpc = Rpc.make(WS_METHODS.controlTowerGetSubagentTail, {
+  payload: ControlTowerSubagentTailInput,
+  success: ControlTowerSubagentTailResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerSteerAgentRpc = Rpc.make(WS_METHODS.controlTowerSteerAgent, {
+  payload: ControlTowerSteerInput,
+  success: ControlTowerSteerResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
+});
+
+const WsControlTowerInterruptAgentRpc = Rpc.make(WS_METHODS.controlTowerInterruptAgent, {
+  payload: ControlTowerInterruptInput,
+  success: ControlTowerInterruptResult,
+  error: Schema.Union([PersonalAgentHubError, EnvironmentAuthorizationError]),
 });
 
 const WsDirectPushRegisterDeviceRpc = Rpc.make(WS_METHODS.directPushRegisterDevice, {
@@ -3364,6 +3411,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsHermesSendRoomMessageRpc,
   WsHermesStopRoomRpc,
   WsHermesApproveRoomRpc,
+  WsControlTowerGetSnapshotRpc,
+  WsControlTowerRespondNeedsYouRpc,
+  WsControlTowerGetSubagentTailRpc,
+  WsControlTowerSteerAgentRpc,
+  WsControlTowerInterruptAgentRpc,
   WsDirectPushRegisterDeviceRpc,
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,

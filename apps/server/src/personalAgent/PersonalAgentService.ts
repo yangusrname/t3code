@@ -57,6 +57,16 @@ export class PersonalAgentService extends Context.Service<
     readonly ensure: (
       input: PersonalAgentEnsureInput,
     ) => Effect.Effect<PersonalAgentEnsureResult, PersonalAgentError>;
+    readonly ensureWorkspaceAndProvider: (input?: {
+      readonly profileId?: string;
+      readonly autoConfigureHermes?: boolean;
+    }) => Effect.Effect<
+      {
+        readonly projectId: ProjectId;
+        readonly providerInstanceId: ProviderInstanceId;
+      },
+      PersonalAgentError
+    >;
     readonly createPersonalThread: (input: {
       readonly profileId?: string;
       readonly displayName?: string;
@@ -461,6 +471,48 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const ensureWorkspaceAndProvider: PersonalAgentService["Service"]["ensureWorkspaceAndProvider"] =
+    Effect.fn("PersonalAgentService.ensureWorkspaceAndProvider")(function* (input) {
+      const initialSettings = yield* readSettings;
+      const profileId = yield* resolveProfileId(input?.profileId);
+      const isSecondaryProfile = profileId !== "main";
+      const displayName = isSecondaryProfile
+        ? `${DEFAULT_PERSONAL_AGENT_NAME} (${profileId})`
+        : initialSettings.personalAgent.displayName.trim() || DEFAULT_PERSONAL_AGENT_NAME;
+      const resolvedProvider = yield* resolveProvider(
+        initialSettings,
+        undefined,
+        input?.autoConfigureHermes ?? true,
+        profileId,
+      );
+      const projectId = yield* resolveProject(resolvedProvider.settings, undefined, displayName);
+      if (resolvedProvider.settings.personalAgent.projectId === null) {
+        yield* settingsService
+          .updateSettings({
+            personalAgent: {
+              projectId,
+              ...(isSecondaryProfile
+                ? {}
+                : { providerInstanceId: resolvedProvider.providerInstanceId }),
+            },
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new PersonalAgentError({
+                  operation: "save_settings",
+                  detail: "Failed to persist personal agent workspace project.",
+                  cause,
+                }),
+            ),
+          );
+      }
+      return {
+        projectId,
+        providerInstanceId: resolvedProvider.providerInstanceId,
+      };
+    });
+
   const ensure: PersonalAgentService["Service"]["ensure"] = Effect.fn(
     "PersonalAgentService.ensure",
   )(function* (input) {
@@ -827,6 +879,7 @@ const make = Effect.gen(function* () {
   return PersonalAgentService.of({
     bootstrapLocalHermes,
     ensure,
+    ensureWorkspaceAndProvider,
     createPersonalThread: createProfiledPersonalThread,
     rollover,
     selectThread,

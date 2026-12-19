@@ -86,5 +86,6 @@ export * from "./readAloud.ts";
 export * from "./personalAgent.ts";
 export * from "./personalAgentHub.ts";
 export * from "./hermesGateway.ts";
+export * from "./agentControlTower.ts";
 export * from "./directPush.ts";
 export * from "./phoneDevice.ts";
