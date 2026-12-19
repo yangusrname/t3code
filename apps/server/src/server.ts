@@ -150,6 +150,7 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as DirectPushService from "./push/DirectPushService.ts";
+import * as ProviderSessionRuntime from "./persistence/ProviderSessionRuntime.ts";
 import * as AgentControlTowerService from "./personalAgent/AgentControlTowerService.ts";
 import * as ExternalSessionAdopter from "./personalAgent/ExternalSessionAdopter.ts";
 import * as HermesGatewayBridge from "./personalAgent/gateway/HermesGatewayBridge.ts";
@@ -1504,7 +1505,10 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(
         AgentControlTowerService.layer.pipe(
           Layer.provideMerge(
-            ExternalSessionAdopter.layer.pipe(Layer.provide(AcpRegistrySessions.layer)),
+            ExternalSessionAdopter.layer.pipe(
+              Layer.provide(AcpRegistrySessions.layer),
+              Layer.provide(ProviderSessionRuntime.layer),
+            ),
           ),
         ),
       ),

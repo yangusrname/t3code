@@ -194,16 +194,13 @@ const make = Effect.gen(function* () {
   const hostTasksOpt = yield* Effect.serviceOption(HostTasksInspector.HostTasksInspector);
   const vcsDriverOpt = yield* Effect.serviceOption(VcsDriver.VcsDriver);
   const threadManagementOpt = yield* Effect.serviceOption(ThreadManagement.ThreadManagementService);
-  const runtimesOpt = yield* Effect.serviceOption(
-    ProviderSessionRuntime.ProviderSessionRuntimeRepository,
-  );
+  const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
   const settingsServiceOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const homeDirOpt = yield* Effect.serviceOption(HostProcess.HomeDirectory);
 
   const loadCompletedSources = Effect.fn("ExternalSessionAdopter.loadCompletedSources")(
     function* () {
-      if (Option.isNone(runtimesOpt)) return [] as ReadonlyArray<AgentSessionImportSource>;
-      const runtimeRows = yield* runtimesOpt.value.list().pipe(Effect.orElseSucceed(() => []));
+      const runtimeRows = yield* runtimes.list().pipe(Effect.orElseSucceed(() => []));
       const completed: Array<AgentSessionImportSource> = [];
       for (const runtime of runtimeRows) {
         const imported = AgentSessionScanner.decodeImportedTranscriptPayload(
