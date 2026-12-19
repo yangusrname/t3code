@@ -313,6 +313,7 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as AgentControlTowerService from "./personalAgent/AgentControlTowerService.ts";
 import * as HermesProfilesAndRoomsService from "./personalAgent/HermesProfilesAndRoomsService.ts";
 import * as HostTasksInspector from "./personalAgent/HostTasksInspector.ts";
 import * as PersonalAgentHubService from "./personalAgent/PersonalAgentHubService.ts";
@@ -3487,6 +3488,7 @@ const layerWsRpc = (
         const personalAutomations = yield* PersonalAutomationsService.PersonalAutomationsService;
         const hermesProfilesAndRooms =
           yield* HermesProfilesAndRoomsService.HermesProfilesAndRoomsService;
+        const agentControlTower = yield* AgentControlTowerService.AgentControlTowerService;
         const hostTasksInspector = yield* HostTasksInspector.HostTasksInspector;
         const directPush = yield* DirectPushService.DirectPushService;
         const phoneDeviceBridge = yield* PhoneDeviceBridgeService.PhoneDeviceBridgeService;
@@ -4445,6 +4447,14 @@ const layerWsRpc = (
           [WS_METHODS.hermesStopRoom]: (input) => hermesProfilesAndRooms.stopRoom(input),
           [WS_METHODS.hermesApproveRoom]: (input) =>
             hermesProfilesAndRooms.approveRoomRequest(input),
+          [WS_METHODS.controlTowerGetSnapshot]: (input) => agentControlTower.getSnapshot(input),
+          [WS_METHODS.controlTowerRespondNeedsYou]: (input) =>
+            agentControlTower.respondNeedsYou(input),
+          [WS_METHODS.controlTowerGetSubagentTail]: (input) =>
+            agentControlTower.getSubagentTail(input),
+          [WS_METHODS.controlTowerSteerAgent]: (input) => agentControlTower.steerAgent(input),
+          [WS_METHODS.controlTowerInterruptAgent]: (input) =>
+            agentControlTower.interruptAgent(input),
           [WS_METHODS.directPushRegisterDevice]: (input) => directPush.registerDevice(input),
           [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
           [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),
