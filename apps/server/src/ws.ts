@@ -4503,7 +4503,9 @@ const layerWsRpc = (
           [WS_METHODS.directPushUnregisterDevice]: (input) => directPush.unregisterDevice(input),
           [WS_METHODS.directPushGetStatus]: (_input) => directPush.getStatus(),
           [WS_METHODS.directPushSetServiceAccount]: (input) => directPush.setServiceAccount(input),
+          [WS_METHODS.directPushSetFeishuConfig]: (input) => directPush.setFeishuConfig(input),
           [WS_METHODS.directPushSendTest]: (_input) => directPush.sendTest(),
+          [WS_METHODS.directPushSendFeishuTest]: (_input) => directPush.sendFeishuTest(),
           [WS_METHODS.phoneDeviceRegister]: (input) => phoneDeviceBridge.register(input),
           [WS_METHODS.phoneDeviceSubscribeRequests]: (input) =>
             phoneDeviceBridge.subscribeRequests(input.deviceId),

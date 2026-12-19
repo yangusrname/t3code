@@ -1,8 +1,11 @@
 import {
+  DEFAULT_DIRECT_PUSH_FEISHU_STATUS,
   type DirectPushDeviceRegistrationInput,
   type DirectPushDeviceUnregisterInput,
   DirectPushError,
+  type DirectPushFeishuStatus,
   type DirectPushSendTestResult,
+  type DirectPushSetFeishuConfigInput,
   type DirectPushSetServiceAccountInput,
   type DirectPushStatus,
   type OrchestrationV2DomainEvent,
@@ -15,6 +18,17 @@ import {
   fetchFcmAccessToken,
   sendFcmMessage,
 } from "@t3tools/shared/fcm";
+import {
+  buildFeishuAlertCard,
+  FeishuBotConfig,
+  type FeishuCardTone,
+  FeishuTransportError,
+  fetchFeishuTenantAccessToken,
+  normalizeFeishuBaseUrl,
+  normalizeHttpBaseUrl,
+  sanitizeAppThreadPath,
+  sendFeishuCardMessage,
+} from "@t3tools/shared/feishu";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -38,6 +52,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const SERVICE_ACCOUNT_SECRET_NAME = "direct-push-fcm-service-account.json";
+const FEISHU_CONFIG_SECRET_NAME = "direct-push-feishu-config.json";
 const DEVICES_FILENAME = "direct-push-devices.json";
 const TOKEN_CACHE_TTL_MS = 50 * 60 * 1000;
 const DESKTOP_ACTIVE_WINDOW_MS = 60_000;
@@ -59,6 +74,8 @@ const StoredPushDevicesFile = Schema.Struct({
 });
 const decodeDevicesFile = Schema.decodeUnknownOption(Schema.fromJsonString(StoredPushDevicesFile));
 const encodeDevicesFile = Schema.encodeSync(Schema.fromJsonString(StoredPushDevicesFile));
+const decodeFeishuConfig = Schema.decodeUnknownOption(Schema.fromJsonString(FeishuBotConfig));
+const encodeFeishuConfig = Schema.encodeSync(Schema.fromJsonString(FeishuBotConfig));
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -70,6 +87,7 @@ export interface DirectPushAlertInput {
   readonly deepLink?: string | null;
   readonly collapseKey?: string | null;
   readonly priority?: "routine" | "urgent" | undefined;
+  readonly tone?: FeishuCardTone | undefined;
 }
 
 export class DirectPushService extends Context.Service<
@@ -85,7 +103,11 @@ export class DirectPushService extends Context.Service<
     readonly setServiceAccount: (
       input: DirectPushSetServiceAccountInput,
     ) => Effect.Effect<DirectPushStatus, DirectPushError>;
+    readonly setFeishuConfig: (
+      input: DirectPushSetFeishuConfigInput,
+    ) => Effect.Effect<DirectPushStatus, DirectPushError>;
     readonly sendTest: () => Effect.Effect<DirectPushSendTestResult, DirectPushError>;
+    readonly sendFeishuTest: () => Effect.Effect<DirectPushSendTestResult, DirectPushError>;
     readonly sendAlert: (
       input: DirectPushAlertInput,
     ) => Effect.Effect<{ readonly sent: number; readonly pruned: number }>;
@@ -93,6 +115,8 @@ export class DirectPushService extends Context.Service<
       readonly deviceId: string;
       readonly requestId: string;
     }) => Effect.Effect<boolean>;
+    readonly registerOnlineMobile: (deviceId: string) => Effect.Effect<void>;
+    readonly unregisterOnlineMobile: (deviceId: string) => Effect.Effect<void>;
     readonly recordDesktopActivity: () => Effect.Effect<void>;
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
   }
@@ -102,6 +126,18 @@ interface CachedAccessToken {
   readonly clientEmail: string;
   readonly token: string;
   readonly expiresAtMs: number;
+}
+
+interface CachedFeishuToken {
+  readonly key: string;
+  readonly token: string;
+  readonly expiresAtMs: number;
+}
+
+function feishuTokenCacheKey(
+  config: Pick<FeishuBotConfig, "baseUrl" | "appId" | "appSecret">,
+): string {
+  return JSON.stringify([config.baseUrl, config.appId, config.appSecret]);
 }
 
 function summarizeText(raw: string, maxChars = 180): string {
@@ -124,7 +160,9 @@ const make = Effect.gen(function* () {
   const devicesPath = path.join(config.stateDir, DEVICES_FILENAME);
   const devicesLock = Semaphore.makeUnsafe(1);
   const tokenCacheRef = yield* Ref.make<CachedAccessToken | null>(null);
+  const feishuTokenCacheRef = yield* Ref.make<CachedFeishuToken | null>(null);
   const lastDesktopActiveAtRef = yield* Ref.make<number | null>(null);
+  const onlineMobiles = new Map<string, number>();
   const notifiedTerminalRuns = new Set<string>();
   const notifiedPendingRequests = new Set<string>();
 
@@ -198,6 +236,73 @@ const make = Effect.gen(function* () {
     }
 
     return Option.none<FcmServiceAccount>();
+  });
+
+  const loadFeishuConfig = Effect.fn("DirectPushService.loadFeishuConfig")(function* () {
+    const stored = yield* secrets
+      .get(FEISHU_CONFIG_SECRET_NAME)
+      .pipe(Effect.orElseSucceed(Option.none));
+    if (Option.isNone(stored)) return Option.none<FeishuBotConfig>();
+    return decodeFeishuConfig(textDecoder.decode(stored.value));
+  });
+
+  const getFeishuAccessToken = Effect.fn("DirectPushService.getFeishuAccessToken")(function* (
+    feishuConfig: FeishuBotConfig,
+  ) {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const cacheKey = feishuTokenCacheKey(feishuConfig);
+    const cached = yield* Ref.get(feishuTokenCacheRef);
+    if (cached !== null && cached.key === cacheKey && cached.expiresAtMs > nowMs) {
+      return cached.token;
+    }
+    const fetched = yield* fetchFeishuTenantAccessToken(feishuConfig, httpClient);
+    yield* Ref.set(feishuTokenCacheRef, {
+      key: cacheKey,
+      token: fetched.token,
+      expiresAtMs: nowMs + Math.max(60, fetched.expiresInSeconds - 300) * 1000,
+    });
+    return fetched.token;
+  });
+
+  const deliverFeishuCard = Effect.fn("DirectPushService.deliverFeishuCard")(function* (input: {
+    readonly config: FeishuBotConfig;
+    readonly title: string;
+    readonly message: string;
+    readonly tone?: FeishuCardTone | undefined;
+    readonly appPath?: string | null | undefined;
+  }) {
+    const card = buildFeishuAlertCard({
+      title: input.title,
+      message: input.message,
+      tone: input.tone,
+      externalBaseUrl: input.config.externalBaseUrl,
+      appPath: input.appPath,
+    });
+    let token = yield* getFeishuAccessToken(input.config);
+    let outcome = yield* sendFeishuCardMessage({
+      config: input.config,
+      accessToken: token,
+      client: httpClient,
+      card,
+    });
+    if (outcome.tokenExpired) {
+      yield* Ref.set(feishuTokenCacheRef, null);
+      token = yield* getFeishuAccessToken(input.config);
+      outcome = yield* sendFeishuCardMessage({
+        config: input.config,
+        accessToken: token,
+        client: httpClient,
+        card,
+      });
+    }
+    if (!outcome.ok) {
+      return yield* new FeishuTransportError({
+        operation: "send",
+        status: null,
+        code: null,
+        detail: "Feishu rejected the message after refreshing tenant_access_token.",
+      });
+    }
   });
 
   const getAccessToken = Effect.fn("DirectPushService.getAccessToken")(function* (
@@ -296,16 +401,31 @@ const make = Effect.gen(function* () {
   });
 
   const buildStatus = Effect.fnUntraced(function* () {
-    const [accountOption, devices, settings, desktopActiveRecently] = yield* Effect.all([
-      loadServiceAccount(),
-      devicesLock.withPermits(1)(readDevicesUnlocked()),
-      serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null)),
-      isDesktopActiveRecently(),
-    ]);
+    const [accountOption, feishuOption, devices, settings, desktopActiveRecently] =
+      yield* Effect.all([
+        loadServiceAccount(),
+        loadFeishuConfig(),
+        devicesLock.withPermits(1)(readDevicesUnlocked()),
+        serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null)),
+        isDesktopActiveRecently(),
+      ]);
+    const feishu: DirectPushFeishuStatus = Option.isSome(feishuOption)
+      ? {
+          configured: true,
+          appId: feishuOption.value.appId,
+          hasAppSecret: true,
+          receiveIdType: feishuOption.value.receiveIdType,
+          receiveId: feishuOption.value.receiveId,
+          baseUrl: feishuOption.value.baseUrl,
+          externalBaseUrl: feishuOption.value.externalBaseUrl,
+          deliveryMode: feishuOption.value.deliveryMode,
+        }
+      : DEFAULT_DIRECT_PUSH_FEISHU_STATUS;
     return {
       configured: Option.isSome(accountOption),
       projectId: Option.isSome(accountOption) ? accountOption.value.project_id : null,
       deviceCount: devices.length,
+      onlineMobileCount: onlineMobiles.size,
       quietWhileActive: settings?.personalAgent.quietPushWhileActive ?? true,
       desktopActiveRecently,
       devices: devices.map((device) => ({
@@ -315,6 +435,7 @@ const make = Effect.gen(function* () {
         appVersion: device.appVersion,
         updatedAt: device.updatedAt,
       })),
+      feishu,
     } satisfies DirectPushStatus;
   });
 
@@ -403,6 +524,96 @@ const make = Effect.gen(function* () {
     return yield* buildStatus();
   });
 
+  const setFeishuConfig: DirectPushService["Service"]["setFeishuConfig"] = Effect.fn(
+    "DirectPushService.setFeishuConfig",
+  )(function* (input) {
+    yield* Ref.set(feishuTokenCacheRef, null);
+    if (!input.enabled) {
+      yield* secrets.remove(FEISHU_CONFIG_SECRET_NAME).pipe(
+        Effect.mapError(
+          (cause) =>
+            new DirectPushError({
+              operation: "config",
+              detail: "Failed to remove Feishu bot configuration.",
+              cause,
+            }),
+        ),
+      );
+      return yield* buildStatus();
+    }
+
+    const existing = yield* loadFeishuConfig();
+    const appId = input.appId?.trim() ?? "";
+    if (appId.length === 0) {
+      return yield* new DirectPushError({
+        operation: "config",
+        detail: "Feishu App ID is required.",
+      });
+    }
+    const receiveId = input.receiveId?.trim() ?? "";
+    if (receiveId.length === 0) {
+      return yield* new DirectPushError({
+        operation: "config",
+        detail: "Feishu receive ID is required.",
+      });
+    }
+    const baseUrl = normalizeFeishuBaseUrl(input.baseUrl);
+    if (baseUrl === null) {
+      return yield* new DirectPushError({
+        operation: "config",
+        detail:
+          "Invalid Feishu API base URL. Expected an http:// or https:// URL without query or hash.",
+      });
+    }
+    const rawExternalBaseUrl = input.externalBaseUrl?.trim() ?? "";
+    const externalBaseUrl =
+      rawExternalBaseUrl.length === 0 ? null : normalizeHttpBaseUrl(rawExternalBaseUrl);
+    if (rawExternalBaseUrl.length > 0 && externalBaseUrl === null) {
+      return yield* new DirectPushError({
+        operation: "config",
+        detail:
+          "Invalid external base URL. Expected an http:// or https:// URL without query or hash.",
+      });
+    }
+
+    const providedSecret = input.appSecret?.trim() ?? "";
+    const preservedSecret =
+      Option.isSome(existing) && existing.value.appId === appId ? existing.value.appSecret : null;
+    const appSecret = providedSecret.length > 0 ? providedSecret : (preservedSecret ?? "");
+    if (appSecret.length === 0) {
+      return yield* new DirectPushError({
+        operation: "config",
+        detail: "Feishu App Secret is required.",
+      });
+    }
+
+    const nextConfig: FeishuBotConfig = {
+      appId,
+      appSecret,
+      receiveIdType:
+        input.receiveIdType ?? (Option.isSome(existing) ? existing.value.receiveIdType : "open_id"),
+      receiveId,
+      baseUrl,
+      externalBaseUrl,
+      deliveryMode:
+        input.deliveryMode ??
+        (Option.isSome(existing) ? existing.value.deliveryMode : "offline_only"),
+    };
+    yield* secrets
+      .set(FEISHU_CONFIG_SECRET_NAME, textEncoder.encode(encodeFeishuConfig(nextConfig)))
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new DirectPushError({
+              operation: "config",
+              detail: "Failed to persist Feishu bot configuration.",
+              cause,
+            }),
+        ),
+      );
+    return yield* buildStatus();
+  });
+
   const sendAlert: DirectPushService["Service"]["sendAlert"] = Effect.fn(
     "DirectPushService.sendAlert",
   )(function* (input) {
@@ -415,24 +626,60 @@ const make = Effect.gen(function* () {
         return { sent: 0, pruned: 0 };
       }
     }
-    const devices = yield* devicesLock.withPermits(1)(readDevicesUnlocked());
-    if (devices.length === 0) return { sent: 0, pruned: 0 };
+    const [devices, feishuOption] = yield* Effect.all([
+      devicesLock.withPermits(1)(readDevicesUnlocked()),
+      loadFeishuConfig(),
+    ]);
+    const shouldSendFeishu =
+      Option.isSome(feishuOption) &&
+      (feishuOption.value.deliveryMode === "always" || onlineMobiles.size === 0);
+    if (devices.length === 0 && !shouldSendFeishu) {
+      return { sent: 0, pruned: 0 };
+    }
+
     const environmentId = yield* serverEnvironment.getEnvironmentId;
-    const deepLink =
-      input.deepLink ??
-      (input.threadId ? `t3code://thread/${environmentId}/${input.threadId}` : null);
-    const data: Record<string, string> = {
-      title: input.title,
-      message: input.message,
-      environmentId,
-      ...(input.threadId ? { threadId: input.threadId } : {}),
-      ...(deepLink ? { deepLink } : {}),
-    };
-    return yield* sendToDevices({
-      devices,
-      data,
-      ...(input.collapseKey !== undefined ? { collapseKey: input.collapseKey } : {}),
-    });
+    const appPath = input.threadId
+      ? sanitizeAppThreadPath(
+          `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(input.threadId)}`,
+        )
+      : null;
+    const deepLink = input.deepLink ?? (appPath ? `t3nitro://${appPath.slice(1)}` : null);
+
+    let fcmOutcome = { sent: 0, pruned: 0 };
+    if (devices.length > 0) {
+      const data: Record<string, string> = {
+        title: input.title,
+        message: input.message,
+        environmentId,
+        ...(input.threadId ? { threadId: input.threadId } : {}),
+        ...(deepLink ? { deepLink } : {}),
+      };
+      fcmOutcome = yield* sendToDevices({
+        devices,
+        data,
+        ...(input.collapseKey !== undefined ? { collapseKey: input.collapseKey } : {}),
+      });
+    }
+
+    let feishuSent = 0;
+    if (shouldSendFeishu && Option.isSome(feishuOption)) {
+      feishuSent = yield* deliverFeishuCard({
+        config: feishuOption.value,
+        title: input.title,
+        message: input.message,
+        tone: input.tone,
+        appPath,
+      }).pipe(
+        Effect.as(1),
+        Effect.catch((error) =>
+          Effect.logWarning("direct Feishu push delivery failed", {
+            error: error.message,
+          }).pipe(Effect.as(0)),
+        ),
+      );
+    }
+
+    return { sent: fcmOutcome.sent + feishuSent, pruned: fcmOutcome.pruned };
   });
 
   const sendTest: DirectPushService["Service"]["sendTest"] = Effect.fn(
@@ -451,6 +698,51 @@ const make = Effect.gen(function* () {
       priority: "urgent",
     });
   });
+
+  const sendFeishuTest: DirectPushService["Service"]["sendFeishuTest"] = Effect.fn(
+    "DirectPushService.sendFeishuTest",
+  )(function* () {
+    const feishuOption = yield* loadFeishuConfig();
+    if (Option.isNone(feishuOption)) {
+      return yield* new DirectPushError({
+        operation: "config",
+        detail: "Feishu bot push is not configured yet.",
+      });
+    }
+    yield* deliverFeishuCard({
+      config: feishuOption.value,
+      title: "T3 Code",
+      message: "飞书机器人应用推送已连接成功。",
+      tone: "blue",
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DirectPushError({
+            operation: "send",
+            detail: cause.message,
+            cause,
+          }),
+      ),
+    );
+    return { sent: 1, pruned: 0 };
+  });
+
+  const registerOnlineMobile: DirectPushService["Service"]["registerOnlineMobile"] = (deviceId) =>
+    Effect.sync(() => {
+      onlineMobiles.set(deviceId, (onlineMobiles.get(deviceId) ?? 0) + 1);
+    }).pipe(Effect.withSpan("DirectPushService.registerOnlineMobile"));
+
+  const unregisterOnlineMobile: DirectPushService["Service"]["unregisterOnlineMobile"] = (
+    deviceId,
+  ) =>
+    Effect.sync(() => {
+      const current = onlineMobiles.get(deviceId) ?? 0;
+      if (current <= 1) {
+        onlineMobiles.delete(deviceId);
+      } else {
+        onlineMobiles.set(deviceId, current - 1);
+      }
+    }).pipe(Effect.withSpan("DirectPushService.unregisterOnlineMobile"));
 
   const recordDesktopActivity: DirectPushService["Service"]["recordDesktopActivity"] = Effect.fn(
     "DirectPushService.recordDesktopActivity",
@@ -493,21 +785,39 @@ const make = Effect.gen(function* () {
       const settings = yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null));
       const snapshot = yield* threads.getThreadSnapshot(event.threadId).pipe(Effect.option);
       const thread = Option.isSome(snapshot) ? snapshot.value.projection.thread : null;
-      const isPersonal = settings?.personalAgent.threadId === event.threadId;
-      const title = isPersonal
-        ? settings?.personalAgent.displayName.trim() || "Hermes"
-        : thread?.title || "T3 Code";
+      const isPrimaryPersonal = settings?.personalAgent.threadId === event.threadId;
+      const isPersonal =
+        isPrimaryPersonal ||
+        (settings?.personalAgent.projectId !== null &&
+          settings?.personalAgent.projectId !== undefined &&
+          thread?.projectId === settings.personalAgent.projectId);
+      const displayName = settings?.personalAgent.displayName.trim() || "Hermes";
+      const threadTitle = thread?.title?.trim() || null;
+      const title = isPrimaryPersonal
+        ? threadTitle && threadTitle !== displayName
+          ? `${displayName} · ${threadTitle}`
+          : displayName
+        : threadTitle || "T3 Code";
       const message =
         run.status === "failed"
-          ? summarizeText("Agent run failed. Tap to inspect details.")
+          ? summarizeText(
+              threadTitle
+                ? `Agent run failed in ${threadTitle}. Tap to inspect details.`
+                : "Agent run failed. Tap to inspect details.",
+            )
           : isPersonal
-            ? "New reply from your personal agent."
-            : "Agent finished its turn.";
+            ? threadTitle && !isPrimaryPersonal
+              ? `New reply in ${threadTitle}.`
+              : "New reply from your personal agent."
+            : threadTitle
+              ? `Finished turn in ${threadTitle}.`
+              : "Agent finished its turn.";
       yield* sendAlert({
         title,
         message,
         threadId: event.threadId,
         priority: "routine",
+        tone: run.status === "failed" ? "red" : "green",
       });
       return;
     }
@@ -529,10 +839,11 @@ const make = Effect.gen(function* () {
       yield* sendAlert({
         title: `${threadTitle} · ${isApproval ? "Approval needed" : "Input needed"}`,
         message: isApproval
-          ? "An agent is waiting for your approval to continue."
-          : "An agent asked a question and is waiting for your reply.",
+          ? `An agent in ${threadTitle} is waiting for your approval to continue.`
+          : `An agent in ${threadTitle} asked a question and is waiting for your reply.`,
         threadId: event.threadId,
         priority: "urgent",
+        tone: "orange",
       });
     }
   });
@@ -556,9 +867,13 @@ const make = Effect.gen(function* () {
     unregisterDevice,
     getStatus,
     setServiceAccount,
+    setFeishuConfig,
     sendTest,
+    sendFeishuTest,
     sendAlert,
     wakeDevice,
+    registerOnlineMobile,
+    unregisterOnlineMobile,
     recordDesktopActivity,
     start,
   });

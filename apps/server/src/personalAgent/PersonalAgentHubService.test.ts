@@ -186,9 +186,20 @@ function makeServiceLayer(options: {
         configured: true,
         projectId: "proj-fcm",
         deviceCount: 1,
+        onlineMobileCount: 0,
         quietWhileActive: true,
         desktopActiveRecently: false,
         devices: [],
+        feishu: {
+          configured: false,
+          appId: null,
+          hasAppSecret: false,
+          receiveIdType: "open_id",
+          receiveId: null,
+          baseUrl: "https://open.feishu.cn",
+          externalBaseUrl: null,
+          deliveryMode: "offline_only",
+        },
       }),
   } as unknown as DirectPushService.DirectPushService["Service"]);
   const phoneLayer = Layer.succeed(PhoneDeviceBridgeService.PhoneDeviceBridgeService, {

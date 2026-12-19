@@ -20,6 +20,7 @@ import { CodeTabScreen } from "./features/code/CodeTabScreen.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
 import { syncPhoneDeviceBridgeEnvironments } from "./features/devices/phoneDeviceBridge.ts";
+import { LocalNotificationCoordinator } from "./features/notifications/LocalNotificationCoordinator.tsx";
 import { syncDirectPushEnvironments } from "./features/notifications/pushRegistration.ts";
 import { connectedEnvironmentIdsAtom } from "./state/threadList.ts";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
@@ -275,6 +276,7 @@ function TabsScreen() {
     <>
       {Platform.OS === "android" ? <NativeChromeSync /> : null}
       <DirectPushEnvironmentSync />
+      <LocalNotificationCoordinator />
       <Tabs.Navigator key={effectiveTabsKey} initialRouteName={initialRouteName}>
         {visibleTabs.map((tab) => {
           switch (tab) {

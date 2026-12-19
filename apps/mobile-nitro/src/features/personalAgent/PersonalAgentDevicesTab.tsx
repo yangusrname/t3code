@@ -1,29 +1,33 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type {
-  DirectPushStatus,
-  EnvironmentId,
-  PhoneDeviceAction,
-  PhoneDeviceAuditStatus,
-  PhoneDeviceCapability,
-  PhoneDeviceSummary,
+import {
+  AuthSettingsWriteScope,
+  DEFAULT_DIRECT_PUSH_FEISHU_STATUS,
+  type DirectPushFeishuDeliveryMode,
+  type DirectPushFeishuReceiveIdType,
+  type DirectPushStatus,
+  type EnvironmentId,
+  type PhoneDeviceAction,
+  type PhoneDeviceAuditStatus,
+  type PhoneDeviceCapability,
+  type PhoneDeviceSummary,
 } from "@t3tools/contracts";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useEffect, useState } from "react";
-import { Text, View } from "nitro-ui-renderer";
+import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { commandError, formatQueryError } from "../../state/forge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, impactHaptic } from "../../ui/uikit.ts";
+import { alert, dismissKeyboard, impactHaptic } from "../../ui/uikit.ts";
 import { Note, SettingsPage } from "../settings/controls.tsx";
 import {
   BadgePill,
@@ -205,12 +209,97 @@ function PhoneDeviceCard(props: {
   );
 }
 
+const FEISHU_RECEIVE_ID_TYPES: ReadonlyArray<DirectPushFeishuReceiveIdType> = [
+  "open_id",
+  "chat_id",
+  "user_id",
+];
+
+const FEISHU_DELIVERY_MODES: ReadonlyArray<DirectPushFeishuDeliveryMode> = [
+  "offline_only",
+  "always",
+];
+
+function feishuDeliveryModeLabel(
+  mode: DirectPushFeishuDeliveryMode,
+  m: ReturnType<typeof useMessages>,
+): string {
+  return mode === "always" ? m(msg("Always")) : m(msg("Only when phone offline"));
+}
+
+function FeishuOptionPill(props: {
+  readonly label: string;
+  readonly selected: boolean;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      onPress={props.onPress}
+      disabled={props.disabled}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        paddingLeft: 10,
+        paddingRight: 10,
+        paddingTop: 6,
+        paddingBottom: 6,
+        borderWidth: 1,
+      }}
+      style={{
+        background: props.selected ? themeColorWithAlpha(theme.primary, 0.14) : theme.subtle,
+        borderColor: props.selected ? themeColorWithAlpha(theme.primary, 0.42) : theme.borderSubtle,
+        cornerRadius: 999,
+        ...(props.disabled ? { opacity: 0.5 } : {}),
+      }}
+    >
+      <Text
+        fontSize={12}
+        fontWeight={props.selected ? "semibold" : "medium"}
+        color={props.selected ? theme.foreground : theme.muted}
+      >
+        {props.label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function FeishuFormField(props: {
+  readonly label: string;
+  readonly placeholder: string;
+  readonly defaultValue: string;
+  readonly onChange: (text: string) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View layout={{ gap: 4 }}>
+      <Text fontSize={12} fontWeight="medium" color={theme.muted}>
+        {props.label}
+      </Text>
+      <View
+        layout={{ paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6 }}
+        style={{ background: theme.inputBackground, cornerRadius: 10 }}
+      >
+        <TextInput
+          defaultValue={props.defaultValue}
+          placeholder={props.placeholder}
+          onTextChanged={(c) => props.onChange(c.text)}
+          layout={{ height: 34 }}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function PersonalAgentDevicesTab(props: {
   readonly environmentId: EnvironmentId;
   readonly canOperate: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const canWriteSettings = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
 
   const devicesAtom = serverEnvironment.phoneDevices({
     environmentId: props.environmentId,
@@ -231,6 +320,20 @@ export function PersonalAgentDevicesTab(props: {
   const [pushLoading, setPushLoading] = useState(true);
   const [pushError, setPushError] = useState<string | null>(null);
   const [sendingTestPush, setSendingTestPush] = useState(false);
+  const [sendingFeishuTest, setSendingFeishuTest] = useState(false);
+  const [savingFeishu, setSavingFeishu] = useState(false);
+  const [feishuError, setFeishuError] = useState<string | null>(null);
+  const [feishuFormOpen, setFeishuFormOpen] = useState(false);
+  const [feishuFormRevision, setFeishuFormRevision] = useState(0);
+  const [feishuAppId, setFeishuAppId] = useState("");
+  const [feishuAppSecret, setFeishuAppSecret] = useState("");
+  const [feishuReceiveIdType, setFeishuReceiveIdType] =
+    useState<DirectPushFeishuReceiveIdType>("open_id");
+  const [feishuReceiveId, setFeishuReceiveId] = useState("");
+  const [feishuDeliveryMode, setFeishuDeliveryMode] =
+    useState<DirectPushFeishuDeliveryMode>("offline_only");
+  const [feishuExternalBaseUrl, setFeishuExternalBaseUrl] = useState("");
+  const [feishuBaseUrl, setFeishuBaseUrl] = useState(DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl);
   const [updatingDeviceId, setUpdatingDeviceId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -298,6 +401,148 @@ export function PersonalAgentDevicesTab(props: {
       }
       impactHaptic();
       alert(m(msg("Test push sent")), m(msg`Sent to ${{ count: result.value.sent }} device(s).`));
+      reloadPushStatus();
+    });
+  };
+
+  const toggleFeishuForm = () => {
+    if (feishuFormOpen) {
+      setFeishuFormOpen(false);
+      setFeishuError(null);
+      return;
+    }
+    const current = pushStatus?.feishu ?? DEFAULT_DIRECT_PUSH_FEISHU_STATUS;
+    setFeishuAppId(current.appId ?? "");
+    setFeishuAppSecret("");
+    setFeishuReceiveIdType(current.receiveIdType);
+    setFeishuReceiveId(current.receiveId ?? "");
+    setFeishuDeliveryMode(current.deliveryMode);
+    setFeishuExternalBaseUrl(current.externalBaseUrl ?? "");
+    setFeishuBaseUrl(current.baseUrl || DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl);
+    setFeishuError(null);
+    setFeishuFormRevision((rev) => rev + 1);
+    setFeishuFormOpen(true);
+  };
+
+  const handleSaveFeishu = () => {
+    if (!canWriteSettings || savingFeishu) return;
+    const appId = feishuAppId.trim();
+    const appSecret = feishuAppSecret.trim();
+    const receiveId = feishuReceiveId.trim();
+    const hasExistingSecret = pushStatus?.feishu.hasAppSecret === true;
+    if (!appId) {
+      setFeishuError(m(msg("App ID is required.")));
+      return;
+    }
+    if (!hasExistingSecret && !appSecret) {
+      setFeishuError(m(msg("App Secret is required.")));
+      return;
+    }
+    if (!receiveId) {
+      setFeishuError(m(msg("Receive ID is required.")));
+      return;
+    }
+    dismissKeyboard();
+    setSavingFeishu(true);
+    setFeishuError(null);
+    setActionError(null);
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.setDirectPushFeishuConfig,
+      {
+        environmentId: props.environmentId,
+        input: {
+          enabled: true,
+          appId,
+          ...(appSecret ? { appSecret } : {}),
+          receiveIdType: feishuReceiveIdType,
+          receiveId,
+          baseUrl: feishuBaseUrl.trim() || DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl,
+          externalBaseUrl: feishuExternalBaseUrl.trim() || null,
+          deliveryMode: feishuDeliveryMode,
+        },
+      },
+      { reportFailure: false },
+    ).then((result) => {
+      setSavingFeishu(false);
+      const failure = commandError(result, m);
+      if (failure !== null || result._tag !== "Success") {
+        setFeishuError(failure ?? m(msg("Could not save Feishu bot configuration.")));
+        return;
+      }
+      impactHaptic();
+      setPushStatus(result.value);
+      setPushError(null);
+      setFeishuAppSecret("");
+      setFeishuFormOpen(false);
+      setFeishuFormRevision((rev) => rev + 1);
+      alert(m(msg("Saved")), m(msg("Feishu bot configuration updated.")));
+    });
+  };
+
+  const handleDisableFeishu = () => {
+    if (!canWriteSettings || savingFeishu) return;
+    dismissKeyboard();
+    setSavingFeishu(true);
+    setFeishuError(null);
+    setActionError(null);
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.setDirectPushFeishuConfig,
+      {
+        environmentId: props.environmentId,
+        input: {
+          enabled: false,
+          appId: null,
+          appSecret: null,
+          receiveId: null,
+          externalBaseUrl: null,
+        },
+      },
+      { reportFailure: false },
+    ).then((result) => {
+      setSavingFeishu(false);
+      const failure = commandError(result, m);
+      if (failure !== null || result._tag !== "Success") {
+        setFeishuError(failure ?? m(msg("Could not clear Feishu bot configuration.")));
+        return;
+      }
+      impactHaptic();
+      setPushStatus(result.value);
+      setPushError(null);
+      setFeishuAppId("");
+      setFeishuAppSecret("");
+      setFeishuReceiveId("");
+      setFeishuExternalBaseUrl("");
+      setFeishuBaseUrl(DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl);
+      setFeishuFormOpen(false);
+      setFeishuFormRevision((rev) => rev + 1);
+      alert(m(msg("Disabled")), m(msg("Feishu bot configuration cleared.")));
+    });
+  };
+
+  const handleSendFeishuTest = () => {
+    if (!props.canOperate || sendingFeishuTest || pushStatus?.feishu.configured !== true) return;
+    setSendingFeishuTest(true);
+    setActionError(null);
+    setFeishuError(null);
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.sendDirectPushFeishuTest,
+      { environmentId: props.environmentId, input: {} },
+      { reportFailure: false },
+    ).then((result) => {
+      setSendingFeishuTest(false);
+      const failure = commandError(result, m);
+      if (failure !== null || result._tag !== "Success") {
+        setFeishuError(failure ?? m(msg("Could not send Feishu test card.")));
+        return;
+      }
+      impactHaptic();
+      alert(
+        m(msg("Feishu test card sent")),
+        m(msg`Delivered ${{ count: result.value.sent }} card(s).`),
+      );
       reloadPushStatus();
     });
   };
@@ -408,6 +653,185 @@ export function PersonalAgentDevicesTab(props: {
           disabled={sendingTestPush || pushStatus?.configured !== true}
           onPress={handleSendTestPush}
         />
+      ) : null}
+
+      {pushStatus === null ? null : (
+        <GroupedSection key="feishu-bot" title={m(msg("Feishu Bot App"))}>
+          <GroupedRow
+            icon="bubble.left"
+            title={m(msg("Status"))}
+            detail={pushStatus.feishu.configured ? m(msg("Configured")) : m(msg("Not configured"))}
+            accessory={
+              <Icon
+                name={
+                  pushStatus.feishu.configured
+                    ? "checkmark.circle.fill"
+                    : "exclamationmark.triangle"
+                }
+                size={16}
+                color={pushStatus.feishu.configured ? theme.online : theme.warning}
+              />
+            }
+          />
+          <Hairline />
+          <GroupedRow
+            title={m(msg("Mobile online"))}
+            detail={String(pushStatus.onlineMobileCount)}
+          />
+          <Hairline />
+          <GroupedRow
+            title={m(msg("Delivery mode"))}
+            detail={feishuDeliveryModeLabel(pushStatus.feishu.deliveryMode, m)}
+          />
+          {pushStatus.feishu.receiveId !== null && pushStatus.feishu.receiveId.trim() !== "" ? (
+            <>
+              <Hairline />
+              <GroupedRow
+                title={m(msg("Target"))}
+                detail={`${pushStatus.feishu.receiveIdType}: ${pushStatus.feishu.receiveId}`}
+              />
+            </>
+          ) : null}
+          {canWriteSettings ? (
+            <>
+              <Hairline />
+              <View layout={{ padding: 14, gap: 10 }}>
+                <Button
+                  label={feishuFormOpen ? m(msg("Hide form")) : m(msg("Configure Feishu bot"))}
+                  icon={feishuFormOpen ? "chevron.up" : "gearshape"}
+                  tone="secondary"
+                  compact
+                  fullWidth
+                  disabled={savingFeishu}
+                  onPress={toggleFeishuForm}
+                />
+                {feishuFormOpen ? (
+                  <View key={`feishu-form-${feishuFormRevision}`} layout={{ gap: 10 }}>
+                    <FeishuFormField
+                      label={m(msg("App ID"))}
+                      placeholder={m(msg("App ID"))}
+                      defaultValue={feishuAppId}
+                      onChange={setFeishuAppId}
+                    />
+                    <FeishuFormField
+                      label={m(msg("App Secret"))}
+                      placeholder={
+                        pushStatus.feishu.hasAppSecret
+                          ? m(msg("Leave blank to keep existing secret"))
+                          : m(msg("App Secret"))
+                      }
+                      defaultValue={feishuAppSecret}
+                      onChange={setFeishuAppSecret}
+                    />
+                    <View layout={{ gap: 6 }}>
+                      <Text fontSize={12} fontWeight="medium" color={theme.muted}>
+                        {m(msg("Receive ID type"))}
+                      </Text>
+                      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                        {FEISHU_RECEIVE_ID_TYPES.map((idType) => (
+                          <FeishuOptionPill
+                            key={idType}
+                            label={idType}
+                            selected={feishuReceiveIdType === idType}
+                            disabled={savingFeishu}
+                            onPress={() => setFeishuReceiveIdType(idType)}
+                          />
+                        ))}
+                      </View>
+                    </View>
+                    <FeishuFormField
+                      label={m(msg("Receive ID"))}
+                      placeholder={m(msg("Receive ID"))}
+                      defaultValue={feishuReceiveId}
+                      onChange={setFeishuReceiveId}
+                    />
+                    <View layout={{ gap: 6 }}>
+                      <Text fontSize={12} fontWeight="medium" color={theme.muted}>
+                        {m(msg("Delivery mode"))}
+                      </Text>
+                      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                        {FEISHU_DELIVERY_MODES.map((mode) => (
+                          <FeishuOptionPill
+                            key={mode}
+                            label={feishuDeliveryModeLabel(mode, m)}
+                            selected={feishuDeliveryMode === mode}
+                            disabled={savingFeishu}
+                            onPress={() => setFeishuDeliveryMode(mode)}
+                          />
+                        ))}
+                      </View>
+                    </View>
+                    <FeishuFormField
+                      label={m(msg("T3 external URL (optional)"))}
+                      placeholder={m(msg("https://t3.example.com"))}
+                      defaultValue={feishuExternalBaseUrl}
+                      onChange={setFeishuExternalBaseUrl}
+                    />
+                    <FeishuFormField
+                      label={m(msg("Feishu API base URL"))}
+                      placeholder={DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl}
+                      defaultValue={feishuBaseUrl}
+                      onChange={setFeishuBaseUrl}
+                    />
+                    {feishuError !== null ? (
+                      <Text fontSize={13} color={theme.danger} numberOfLines={0}>
+                        {feishuError}
+                      </Text>
+                    ) : null}
+                    <Button
+                      label={savingFeishu ? m(msg("Saving…")) : m(msg("Save Feishu bot"))}
+                      icon="checkmark"
+                      tone="primary"
+                      compact
+                      fullWidth
+                      disabled={savingFeishu}
+                      onPress={handleSaveFeishu}
+                    />
+                  </View>
+                ) : feishuError !== null ? (
+                  <Text fontSize={13} color={theme.danger} numberOfLines={0}>
+                    {feishuError}
+                  </Text>
+                ) : null}
+              </View>
+            </>
+          ) : feishuError !== null ? (
+            <>
+              <Hairline />
+              <View layout={{ padding: 14 }}>
+                <Text fontSize={13} color={theme.danger} numberOfLines={0}>
+                  {feishuError}
+                </Text>
+              </View>
+            </>
+          ) : null}
+        </GroupedSection>
+      )}
+
+      {pushStatus !== null &&
+      (props.canOperate || (canWriteSettings && pushStatus.feishu.configured)) ? (
+        <View key="feishu-actions" layout={{ gap: 8 }}>
+          {props.canOperate ? (
+            <Button
+              label={sendingFeishuTest ? m(msg("Sending…")) : m(msg("Send test card"))}
+              icon="bubble.left"
+              tone="secondary"
+              fullWidth
+              disabled={sendingFeishuTest || !pushStatus.feishu.configured}
+              onPress={handleSendFeishuTest}
+            />
+          ) : null}
+          {canWriteSettings && pushStatus.feishu.configured ? (
+            <Button
+              label={m(msg("Disable & clear"))}
+              icon="trash"
+              tone="danger"
+              fullWidth
+              disabled={savingFeishu}
+              onPress={handleDisableFeishu}
+            />
+          ) : null}
+        </View>
       ) : null}
 
       {devicesResult._tag === "Failure" && devicesData === null ? (

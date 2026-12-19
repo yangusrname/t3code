@@ -270,6 +270,24 @@ export declare class T3Platform extends HybridObject {
   /** Opens Android 16+ Live Update / promoted notification settings; returns false when unsupported. */
   openAndroidLiveUpdateSettings(): boolean;
 
+  /** Posts a local system notification directly on Android (no-op on iOS). */
+  postLocalNotification(
+    title: string,
+    body: string,
+    bodyJson: string,
+    tag: string,
+    silent: boolean,
+  ): void;
+
+  /** Starts, updates, or stops Android's `remoteMessaging` foreground keep-alive service. */
+  setAndroidKeepAliveRunning(running: boolean, title: string, text: string): void;
+
+  /** Whether the app is currently exempted from Android battery optimizations. */
+  isIgnoringBatteryOptimizations(): boolean;
+
+  /** Opens Android's battery optimization exemption prompt/settings; returns false when unsupported. */
+  requestIgnoreBatteryOptimizations(): boolean;
+
   /** Returns pending payloads handed off by the iOS Share Extension or Android Share Intent. */
   getIncomingSharePayloads(): IncomingSharePayload[];
 

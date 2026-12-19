@@ -308,6 +308,8 @@ const Preferences = Schema.Struct({
   liveActivitiesEnabled: Schema.Boolean,
   /** Push only approvals, questions and failures; finished turns stay quiet. */
   notificationsOnlyWhenNeeded: Schema.Boolean,
+  /** Keep Android connected in the background with a low-priority foreground service. */
+  keepAliveEnabled: Schema.Boolean,
   /** Whether haptic ticks play while assistant replies stream in. */
   streamingHapticsEnabled: Schema.Boolean,
   /** Scale attached images down to 2000px on the longest edge. */
@@ -368,6 +370,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   rawAudioEnabled: null,
   liveActivitiesEnabled: true,
   notificationsOnlyWhenNeeded: false,
+  keepAliveEnabled: true,
   streamingHapticsEnabled: false,
   resizeImageAttachments: true,
   openThreadsAtLastUserMessage: false,
@@ -613,6 +616,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.notificationsOnlyWhenNeeded,
       DEFAULT_PREFERENCES.notificationsOnlyWhenNeeded,
     ),
+    keepAliveEnabled: boolOr(record.keepAliveEnabled, DEFAULT_PREFERENCES.keepAliveEnabled),
     streamingHapticsEnabled: boolOr(
       record.streamingHapticsEnabled,
       DEFAULT_PREFERENCES.streamingHapticsEnabled,

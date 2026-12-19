@@ -6,6 +6,10 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  DEFAULT_DIRECT_PUSH_FEISHU_STATUS,
+  type DirectPushFeishuDeliveryMode,
+  type DirectPushFeishuReceiveIdType,
+  type DirectPushFeishuStatus,
   type DirectPushStatus,
   type EnvironmentId,
   type PhoneDeviceAuditStatus,
@@ -15,6 +19,7 @@ import {
 import { useGT, useMessages } from "gt-react";
 import {
   BellIcon,
+  BotIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ClipboardListIcon,
@@ -35,6 +40,8 @@ import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
@@ -83,7 +90,13 @@ export function PersonalDevicesTab({ environmentId }: { readonly environmentId: 
   const setServiceAccount = useAtomCommand(serverEnvironment.setDirectPushServiceAccount, {
     reportFailure: false,
   });
+  const setFeishuConfig = useAtomCommand(serverEnvironment.setDirectPushFeishuConfig, {
+    reportFailure: false,
+  });
   const sendTestPush = useAtomCommand(serverEnvironment.sendDirectPushTest, {
+    reportFailure: false,
+  });
+  const sendFeishuTest = useAtomCommand(serverEnvironment.sendDirectPushFeishuTest, {
     reportFailure: false,
   });
   const updateSettings = useAtomCommand(serverEnvironment.updatePersonalAgentSettings, {
@@ -100,8 +113,32 @@ export function PersonalDevicesTab({ environmentId }: { readonly environmentId: 
   const [serviceAccountDraft, setServiceAccountDraft] = useState("");
   const [savingServiceAccount, setSavingServiceAccount] = useState(false);
   const [sendingTestPush, setSendingTestPush] = useState(false);
+  const [showFeishuForm, setShowFeishuForm] = useState(false);
+  const [feishuAppIdDraft, setFeishuAppIdDraft] = useState("");
+  const [feishuAppSecretDraft, setFeishuAppSecretDraft] = useState("");
+  const [feishuReceiveIdTypeDraft, setFeishuReceiveIdTypeDraft] =
+    useState<DirectPushFeishuReceiveIdType>(DEFAULT_DIRECT_PUSH_FEISHU_STATUS.receiveIdType);
+  const [feishuReceiveIdDraft, setFeishuReceiveIdDraft] = useState("");
+  const [feishuBaseUrlDraft, setFeishuBaseUrlDraft] = useState(
+    DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl,
+  );
+  const [feishuExternalBaseUrlDraft, setFeishuExternalBaseUrlDraft] = useState("");
+  const [feishuDeliveryModeDraft, setFeishuDeliveryModeDraft] =
+    useState<DirectPushFeishuDeliveryMode>(DEFAULT_DIRECT_PUSH_FEISHU_STATUS.deliveryMode);
+  const [savingFeishuConfig, setSavingFeishuConfig] = useState(false);
+  const [sendingFeishuTest, setSendingFeishuTest] = useState(false);
   const [savingQuietPush, setSavingQuietPush] = useState(false);
   const [busyGrantKey, setBusyGrantKey] = useState<string | null>(null);
+
+  const hydrateFeishuDraft = (feishu: DirectPushFeishuStatus) => {
+    setFeishuAppIdDraft(feishu.appId ?? "");
+    setFeishuAppSecretDraft("");
+    setFeishuReceiveIdTypeDraft(feishu.receiveIdType);
+    setFeishuReceiveIdDraft(feishu.receiveId ?? "");
+    setFeishuBaseUrlDraft(feishu.baseUrl || DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl);
+    setFeishuExternalBaseUrlDraft(feishu.externalBaseUrl ?? "");
+    setFeishuDeliveryModeDraft(feishu.deliveryMode);
+  };
 
   const refreshPushStatus = async () => {
     setPushLoading(true);
@@ -292,6 +329,158 @@ export function PersonalDevicesTab({ environmentId }: { readonly environmentId: 
       title: gt`Test push processed`,
       description: gt`Delivered to ${{ sent: result.value.sent }} device(s), pruned ${{ pruned: result.value.pruned }}.`,
     });
+  };
+
+  const handleToggleFeishuForm = () => {
+    if (!showFeishuForm && pushStatus) {
+      hydrateFeishuDraft(pushStatus.feishu);
+    }
+    setShowFeishuForm((current) => !current);
+  };
+
+  const handleSaveFeishuConfig = async () => {
+    if (!canWriteSettings || savingFeishuConfig) return;
+    const trimmedAppId = feishuAppIdDraft.trim();
+    const trimmedAppSecret = feishuAppSecretDraft.trim();
+    const trimmedReceiveId = feishuReceiveIdDraft.trim();
+    const trimmedBaseUrl = feishuBaseUrlDraft.trim();
+    const trimmedExternalBaseUrl = feishuExternalBaseUrlDraft.trim();
+
+    if (!trimmedAppId) {
+      toastManager.add({
+        type: "warning",
+        title: gt`App ID required`,
+        description: gt`Enter your Feishu bot App ID before saving.`,
+      });
+      return;
+    }
+    if (!trimmedReceiveId) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Receive ID required`,
+        description: gt`Enter the target open_id, chat_id, or user_id before saving.`,
+      });
+      return;
+    }
+    const existingFeishu = pushStatus?.feishu;
+    const canReuseSecret =
+      Boolean(existingFeishu?.hasAppSecret) && trimmedAppId === (existingFeishu?.appId ?? "");
+    if (!trimmedAppSecret && !canReuseSecret) {
+      toastManager.add({
+        type: "warning",
+        title: gt`App Secret required`,
+        description: gt`Enter the Feishu bot App Secret for this App ID.`,
+      });
+      return;
+    }
+
+    setSavingFeishuConfig(true);
+    const result = await setFeishuConfig({
+      environmentId,
+      input: {
+        enabled: true,
+        appId: trimmedAppId,
+        ...(trimmedAppSecret ? { appSecret: trimmedAppSecret } : {}),
+        receiveIdType: feishuReceiveIdTypeDraft,
+        receiveId: trimmedReceiveId,
+        baseUrl: trimmedBaseUrl || DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl,
+        externalBaseUrl: trimmedExternalBaseUrl || null,
+        deliveryMode: feishuDeliveryModeDraft,
+      },
+    });
+    setSavingFeishuConfig(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt`Failed to save Feishu bot configuration`,
+          description: thrownErrorMessage(error, m) ?? gt`Please check the configuration values.`,
+        });
+      }
+      return;
+    }
+    setPushStatus(result.value);
+    hydrateFeishuDraft(result.value.feishu);
+    setShowFeishuForm(false);
+    overviewQuery.refresh();
+    toastManager.add({
+      type: "success",
+      title: gt`Feishu bot configuration saved`,
+    });
+  };
+
+  const handleClearFeishuConfig = async () => {
+    if (!canWriteSettings || savingFeishuConfig) return;
+    setSavingFeishuConfig(true);
+    const result = await setFeishuConfig({
+      environmentId,
+      input: { enabled: false },
+    });
+    setSavingFeishuConfig(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt`Failed to clear Feishu bot configuration`,
+          description: thrownErrorMessage(error, m) ?? gt`Please try again.`,
+        });
+      }
+      return;
+    }
+    setPushStatus(result.value);
+    hydrateFeishuDraft(result.value.feishu);
+    setShowFeishuForm(false);
+    overviewQuery.refresh();
+    toastManager.add({
+      type: "success",
+      title: gt`Feishu bot configuration cleared`,
+    });
+  };
+
+  const handleSendFeishuTest = async () => {
+    if (!canOperate || sendingFeishuTest) return;
+    setSendingFeishuTest(true);
+    const result = await sendFeishuTest({ environmentId, input: {} });
+    setSendingFeishuTest(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt`Failed to send Feishu test card`,
+          description: thrownErrorMessage(error, m) ?? gt`Please try again.`,
+        });
+      }
+      return;
+    }
+    void refreshPushStatus();
+    toastManager.add({
+      type: result.value.sent > 0 ? "success" : "info",
+      title: gt`Feishu test card processed`,
+      description: gt`Delivered ${{ sent: result.value.sent }} card(s), pruned ${{ pruned: result.value.pruned }}.`,
+    });
+  };
+
+  const feishuReceiveIdTypeLabel = (type: DirectPushFeishuReceiveIdType): string => {
+    switch (type) {
+      case "open_id":
+        return gt`Open ID (open_id)`;
+      case "chat_id":
+        return gt`Chat ID (chat_id)`;
+      case "user_id":
+        return gt`User ID (user_id)`;
+    }
+  };
+
+  const feishuDeliveryModeOptionLabel = (mode: DirectPushFeishuDeliveryMode): string => {
+    switch (mode) {
+      case "offline_only":
+        return gt`Only when phone offline`;
+      case "always":
+        return gt`Always send`;
+    }
   };
 
   const handleToggleDeviceCapability = async (
@@ -543,6 +732,288 @@ export function PersonalDevicesTab({ environmentId }: { readonly environmentId: 
                       onClick={() => void handleSaveServiceAccount()}
                     >
                       {savingServiceAccount ? gt`Saving…` : gt`Save service account`}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="space-y-4 rounded-xl border bg-card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <BotIcon className="size-4 text-muted-foreground" />
+              <h2 className="text-base font-semibold text-foreground">
+                {gt`Feishu Bot App (Offline Fallback)`}
+              </h2>
+              {pushStatus ? (
+                <Badge size="sm" variant={pushStatus.feishu.configured ? "success" : "outline"}>
+                  {pushStatus.feishu.configured ? gt`Configured` : gt`Not configured`}
+                </Badge>
+              ) : null}
+              {pushStatus ? (
+                <Badge size="sm" variant={pushStatus.onlineMobileCount > 0 ? "info" : "outline"}>
+                  {pushStatus.onlineMobileCount > 0
+                    ? gt`Mobile online: ${{ count: pushStatus.onlineMobileCount }}`
+                    : gt`Mobile offline`}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {gt`Send interactive Feishu cards as a fallback when no mobile client is connected.`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={pushLoading}
+              onClick={() => void refreshPushStatus()}
+            >
+              <RefreshCwIcon />
+              <span>{gt`Refresh`}</span>
+            </Button>
+            <Button
+              size="xs"
+              disabled={!canOperate || sendingFeishuTest || !pushStatus?.feishu.configured}
+              onClick={() => void handleSendFeishuTest()}
+            >
+              {sendingFeishuTest ? <Spinner className="size-3.5" /> : <SendIcon />}
+              <span>{sendingFeishuTest ? gt`Sending…` : gt`Send test card`}</span>
+            </Button>
+          </div>
+        </div>
+
+        {pushError !== null && pushStatus === null ? (
+          <Alert variant="error" size="compact">
+            <AlertTitle>{gt`Could not load Feishu bot status`}</AlertTitle>
+            <AlertDescription>
+              <span>{pushError}</span>
+              <div>
+                <Button size="xs" variant="outline" onClick={() => void refreshPushStatus()}>
+                  <RefreshCwIcon />
+                  {gt`Retry`}
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : pushLoading && pushStatus === null ? (
+          <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground" role="status">
+            <Spinner className="size-4" />
+            <span>{gt`Checking Feishu bot configuration…`}</span>
+          </div>
+        ) : pushStatus ? (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border px-3.5 py-2.5">
+                <p className="text-xs text-muted-foreground">{gt`Delivery mode`}</p>
+                <p className="text-sm font-medium text-foreground">
+                  {pushStatus.feishu.deliveryMode === "offline_only"
+                    ? gt`Only when phone offline`
+                    : gt`Always`}
+                </p>
+              </div>
+              <div className="rounded-lg border px-3.5 py-2.5">
+                <p className="text-xs text-muted-foreground">{gt`Target`}</p>
+                <p className="truncate font-mono text-sm font-medium text-foreground">
+                  {pushStatus.feishu.receiveId
+                    ? `${pushStatus.feishu.receiveIdType}: ${pushStatus.feishu.receiveId}`
+                    : gt`Not set`}
+                </p>
+              </div>
+              <div className="rounded-lg border px-3.5 py-2.5">
+                <p className="text-xs text-muted-foreground">{gt`Online mobile devices`}</p>
+                <p className="text-sm font-medium text-foreground tabular-nums">
+                  {pushStatus.onlineMobileCount}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleToggleFeishuForm}
+                  className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground outline-none focus-visible:underline"
+                >
+                  {showFeishuForm ? (
+                    <ChevronDownIcon className="size-4 text-muted-foreground" />
+                  ) : (
+                    <ChevronRightIcon className="size-4 text-muted-foreground" />
+                  )}
+                  <KeyRoundIcon className="size-3.5 text-muted-foreground" />
+                  <span>
+                    {pushStatus.feishu.configured
+                      ? gt`Edit configuration`
+                      : gt`Configure Feishu bot`}
+                  </span>
+                </button>
+
+                {pushStatus.feishu.configured ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!canWriteSettings || savingFeishuConfig}
+                    onClick={() => void handleClearFeishuConfig()}
+                  >
+                    <Trash2Icon />
+                    <span>{gt`Disable & clear`}</span>
+                  </Button>
+                ) : null}
+              </div>
+
+              {showFeishuForm ? (
+                <div className="space-y-3 pt-1">
+                  {!canWriteSettings ? (
+                    <Alert variant="info" size="compact">
+                      <AlertDescription>
+                        {gt`Settings write permission is required to modify Feishu bot credentials.`}
+                      </AlertDescription>
+                    </Alert>
+                  ) : null}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-foreground">{gt`App ID`}</span>
+                      <Input
+                        font="mono"
+                        disabled={!canWriteSettings || savingFeishuConfig}
+                        value={feishuAppIdDraft}
+                        onChange={(event) => setFeishuAppIdDraft(event.target.value)}
+                        placeholder="cli_..."
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-foreground">{gt`App Secret`}</span>
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        disabled={!canWriteSettings || savingFeishuConfig}
+                        value={feishuAppSecretDraft}
+                        onChange={(event) => setFeishuAppSecretDraft(event.target.value)}
+                        placeholder={
+                          pushStatus.feishu.hasAppSecret
+                            ? gt`Leave blank to keep existing secret`
+                            : gt`Enter Feishu app secret`
+                        }
+                      />
+                    </label>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-foreground">
+                        {gt`Receive ID type`}
+                      </span>
+                      <Select
+                        value={feishuReceiveIdTypeDraft}
+                        disabled={!canWriteSettings || savingFeishuConfig}
+                        onValueChange={(value) => {
+                          if (value === "open_id" || value === "chat_id" || value === "user_id") {
+                            setFeishuReceiveIdTypeDraft(value);
+                          }
+                        }}
+                      >
+                        <SelectTrigger aria-label={gt`Receive ID type`}>
+                          <SelectValue>
+                            {feishuReceiveIdTypeLabel(feishuReceiveIdTypeDraft)}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          <SelectItem value="open_id">{gt`Open ID (open_id)`}</SelectItem>
+                          <SelectItem value="chat_id">{gt`Chat ID (chat_id)`}</SelectItem>
+                          <SelectItem value="user_id">{gt`User ID (user_id)`}</SelectItem>
+                        </SelectPopup>
+                      </Select>
+                    </div>
+
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-foreground">{gt`Receive ID`}</span>
+                      <Input
+                        font="mono"
+                        disabled={!canWriteSettings || savingFeishuConfig}
+                        value={feishuReceiveIdDraft}
+                        onChange={(event) => setFeishuReceiveIdDraft(event.target.value)}
+                        placeholder={gt`ou_... / oc_... / user ID`}
+                      />
+                    </label>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-foreground">
+                        {gt`Delivery mode`}
+                      </span>
+                      <Select
+                        value={feishuDeliveryModeDraft}
+                        disabled={!canWriteSettings || savingFeishuConfig}
+                        onValueChange={(value) => {
+                          if (value === "offline_only" || value === "always") {
+                            setFeishuDeliveryModeDraft(value);
+                          }
+                        }}
+                      >
+                        <SelectTrigger aria-label={gt`Delivery mode`}>
+                          <SelectValue>
+                            {feishuDeliveryModeOptionLabel(feishuDeliveryModeDraft)}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          <SelectItem value="offline_only">{gt`Only when phone offline`}</SelectItem>
+                          <SelectItem value="always">{gt`Always send`}</SelectItem>
+                        </SelectPopup>
+                      </Select>
+                    </div>
+
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-foreground">
+                        {gt`Feishu API base URL`}
+                      </span>
+                      <Input
+                        font="mono"
+                        disabled={!canWriteSettings || savingFeishuConfig}
+                        value={feishuBaseUrlDraft}
+                        onChange={(event) => setFeishuBaseUrlDraft(event.target.value)}
+                        placeholder={DEFAULT_DIRECT_PUSH_FEISHU_STATUS.baseUrl}
+                      />
+                    </label>
+                  </div>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-foreground">
+                      {gt`T3 external URL (optional)`}
+                    </span>
+                    <Input
+                      font="mono"
+                      disabled={!canWriteSettings || savingFeishuConfig}
+                      value={feishuExternalBaseUrlDraft}
+                      onChange={(event) => setFeishuExternalBaseUrlDraft(event.target.value)}
+                      placeholder="http://100.x.y.z:9999"
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      {gt`Enables one-tap app launch buttons via /open/app.`}
+                    </span>
+                  </label>
+
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={savingFeishuConfig}
+                      onClick={() => {
+                        hydrateFeishuDraft(pushStatus.feishu);
+                        setShowFeishuForm(false);
+                      }}
+                    >
+                      {gt`Cancel`}
+                    </Button>
+                    <Button
+                      size="xs"
+                      disabled={!canWriteSettings || savingFeishuConfig}
+                      onClick={() => void handleSaveFeishuConfig()}
+                    >
+                      {savingFeishuConfig ? gt`Saving…` : gt`Save`}
                     </Button>
                   </div>
                 </div>

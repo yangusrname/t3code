@@ -28,6 +28,7 @@ import {
   DirectPushDeviceUnregisterInput,
   DirectPushError,
   DirectPushSendTestResult,
+  DirectPushSetFeishuConfigInput,
   DirectPushSetServiceAccountInput,
   DirectPushStatus,
 } from "./directPush.ts";
@@ -864,7 +865,9 @@ export const WS_METHODS = {
   directPushUnregisterDevice: "directPush.unregisterDevice",
   directPushGetStatus: "directPush.getStatus",
   directPushSetServiceAccount: "directPush.setServiceAccount",
+  directPushSetFeishuConfig: "directPush.setFeishuConfig",
   directPushSendTest: "directPush.sendTest",
+  directPushSendFeishuTest: "directPush.sendFeishuTest",
   phoneDeviceRegister: "phoneDevice.register",
   phoneDeviceSubscribeRequests: "phoneDevice.subscribeRequests",
   phoneDeviceSubmitResult: "phoneDevice.submitResult",
@@ -1849,7 +1852,19 @@ const WsDirectPushSetServiceAccountRpc = Rpc.make(WS_METHODS.directPushSetServic
   error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
 });
 
+const WsDirectPushSetFeishuConfigRpc = Rpc.make(WS_METHODS.directPushSetFeishuConfig, {
+  payload: DirectPushSetFeishuConfigInput,
+  success: DirectPushStatus,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
 const WsDirectPushSendTestRpc = Rpc.make(WS_METHODS.directPushSendTest, {
+  payload: Schema.Struct({}),
+  success: DirectPushSendTestResult,
+  error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
+});
+
+const WsDirectPushSendFeishuTestRpc = Rpc.make(WS_METHODS.directPushSendFeishuTest, {
   payload: Schema.Struct({}),
   success: DirectPushSendTestResult,
   error: Schema.Union([DirectPushError, EnvironmentAuthorizationError]),
@@ -3461,7 +3476,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsDirectPushUnregisterDeviceRpc,
   WsDirectPushGetStatusRpc,
   WsDirectPushSetServiceAccountRpc,
+  WsDirectPushSetFeishuConfigRpc,
   WsDirectPushSendTestRpc,
+  WsDirectPushSendFeishuTestRpc,
   WsPhoneDeviceRegisterRpc,
   WsPhoneDeviceSubscribeRequestsRpc,
   WsPhoneDeviceSubmitResultRpc,

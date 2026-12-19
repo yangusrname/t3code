@@ -123,13 +123,17 @@ const makeFakeDirectPush = () =>
       unregisterDevice: () => Effect.die("unused"),
       getStatus: () => Effect.die("unused"),
       setServiceAccount: () => Effect.die("unused"),
+      setFeishuConfig: () => Effect.die("unused"),
       sendTest: () => Effect.die("unused"),
+      sendFeishuTest: () => Effect.die("unused"),
       sendAlert: (input) =>
         Ref.update(alerts, (prev) => [...prev, input]).pipe(
           Effect.tap(() => Deferred.succeed(alertReceived, input).pipe(Effect.ignore)),
           Effect.as({ sent: 1, pruned: 0 }),
         ),
       wakeDevice: () => Effect.succeed(false),
+      registerOnlineMobile: () => Effect.void,
+      unregisterOnlineMobile: () => Effect.void,
       recordDesktopActivity: () => Effect.void,
       start: () => Effect.void,
     };
@@ -394,7 +398,9 @@ describe("HermesProfilesAndRoomsService", () => {
           unregisterDevice: () => Effect.die("unused"),
           getStatus: () => Effect.die("unused"),
           setServiceAccount: () => Effect.die("unused"),
+          setFeishuConfig: () => Effect.die("unused"),
           sendTest: () => Effect.die("unused"),
+          sendFeishuTest: () => Effect.die("unused"),
           sendAlert: (input) =>
             Ref.updateAndGet(fakeDirectPush.alerts, (prev) => [...prev, input]).pipe(
               Effect.tap((all) =>
@@ -405,6 +411,8 @@ describe("HermesProfilesAndRoomsService", () => {
               Effect.as({ sent: 1, pruned: 0 }),
             ),
           wakeDevice: () => Effect.succeed(false),
+          registerOnlineMobile: () => Effect.void,
+          unregisterOnlineMobile: () => Effect.void,
           recordDesktopActivity: () => Effect.void,
           start: () => Effect.void,
         };

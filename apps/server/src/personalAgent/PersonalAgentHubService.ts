@@ -1,4 +1,5 @@
 import {
+  DEFAULT_DIRECT_PUSH_FEISHU_STATUS,
   DEFAULT_PERSONAL_AGENT_ALLOWED_FILE_ROOTS,
   hasEnabledHermesProvider,
   isCompactionCommandMessage,
@@ -643,9 +644,11 @@ const make = Effect.gen(function* () {
           configured: false,
           projectId: null,
           deviceCount: 0,
+          onlineMobileCount: 0,
           quietWhileActive: false,
           desktopActiveRecently: false,
           devices: [],
+          feishu: DEFAULT_DIRECT_PUSH_FEISHU_STATUS,
         })),
       ),
       phoneDevices.listDevices(),
@@ -668,7 +671,7 @@ const make = Effect.gen(function* () {
           (sub) => sub.status === "pending" || sub.status === "running" || sub.status === "waiting",
         ).length ?? 0,
       onlinePhoneDevicesCount: devices.filter((device) => device.online).length,
-      directPushConfigured: pushStatus.configured,
+      directPushConfigured: pushStatus.configured || pushStatus.feishu.configured,
     };
   });
 

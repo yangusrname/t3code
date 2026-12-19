@@ -9,6 +9,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
+import { sanitizeAppThreadPath } from "@t3tools/shared/feishu";
 import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
@@ -679,6 +680,79 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
       return HttpServerResponse.empty({ status: 404 });
     }
     return HttpServerResponse.text(yield* desktopReadinessProof(secret, challenge));
+  }),
+);
+
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("'", "&#39;");
+}
+
+const encodeOpenAppJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String));
+
+const OPEN_APP_SECURITY_HEADERS = {
+  "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
+} as const;
+
+export const layerOpenAppRoute = HttpRouter.add(
+  "GET",
+  "/open/app",
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawPath = Option.getOrUndefined(requestUrl(request))?.searchParams.get("path");
+    const safePath = sanitizeAppThreadPath(rawPath);
+    if (safePath === null) {
+      return HttpServerResponse.text("Invalid app thread path.", {
+        status: 400,
+        contentType: "text/plain; charset=utf-8",
+        headers: OPEN_APP_SECURITY_HEADERS,
+      });
+    }
+    const appUrl = `t3nitro://${safePath.slice(1)}`;
+    const appUrlAttr = escapeHtmlAttribute(appUrl);
+    const webUrlAttr = escapeHtmlAttribute(safePath);
+    const appUrlJson = encodeOpenAppJsonString(appUrl).replaceAll("<", "\\u003c");
+    const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>打开 T3 Code</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0f1115; color: #f3f4f6; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+    main { width: min(92vw, 380px); padding: 28px 24px; border-radius: 16px; background: #171a21; border: 1px solid #262b36; text-align: center; box-sizing: border-box; }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+    p { margin: 0 0 22px; font-size: 14px; color: #9ca3af; }
+    .actions { display: flex; flex-direction: column; gap: 10px; }
+    a { display: block; padding: 11px 16px; border-radius: 10px; text-decoration: none; font-size: 14px; font-weight: 500; }
+    a.primary { background: #2563eb; color: #ffffff; }
+    a.secondary { background: #232833; color: #e5e7eb; border: 1px solid #323946; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>正在打开 T3 Code</h1>
+    <p>如果应用没有自动拉起，请选择以下方式打开会话。</p>
+    <div class="actions">
+      <a class="primary" href="${appUrlAttr}">打开 T3 App</a>
+      <a class="secondary" href="${webUrlAttr}">在浏览器打开</a>
+    </div>
+  </main>
+  <script>window.location.replace(${appUrlJson});</script>
+</body>
+</html>`;
+    return HttpServerResponse.text(html, {
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      headers: OPEN_APP_SECURITY_HEADERS,
+    });
   }),
 );
 

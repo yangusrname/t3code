@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.os.Trace
 import android.provider.Settings
@@ -554,6 +555,62 @@ class HybridT3Platform : HybridT3PlatformSpec() {
 
   override fun openAndroidLiveUpdateSettings(): Boolean =
     T3AgentNotifications.openLiveUpdateSettings(AndroidHost.context)
+
+  override fun postLocalNotification(
+    title: String,
+    body: String,
+    bodyJson: String,
+    tag: String,
+    silent: Boolean,
+  ) {
+    T3LocalNotifications.show(
+      AndroidHost.context,
+      title,
+      body,
+      bodyJson.ifEmpty { null },
+      tag.ifEmpty { null },
+      silent,
+    )
+  }
+
+  override fun setAndroidKeepAliveRunning(running: Boolean, title: String, text: String) {
+    val context = AndroidHost.context
+    if (running) {
+      T3KeepAliveService.startOrUpdate(context, title, text)
+    } else {
+      T3KeepAliveService.stop(context)
+    }
+  }
+
+  override fun isIgnoringBatteryOptimizations(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+    val context = AndroidHost.context
+    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return runCatching { powerManager.isIgnoringBatteryOptimizations(context.packageName) }
+      .getOrDefault(false)
+  }
+
+  override fun requestIgnoreBatteryOptimizations(): Boolean {
+    val context = AndroidHost.context
+    val direct = Intent(
+      Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+      Uri.parse("package:${context.packageName}"),
+    ).apply {
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching {
+      context.startActivity(direct)
+      true
+    }.getOrElse {
+      val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      runCatching {
+        context.startActivity(fallback)
+        true
+      }.getOrDefault(false)
+    }
+  }
 
   override fun getIncomingSharePayloads(): Array<IncomingSharePayload> =
     T3AndroidIncomingShareStore.getPayloads(AndroidHost.context)

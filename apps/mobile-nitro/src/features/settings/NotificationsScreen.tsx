@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { DirectPushStatus, EnvironmentId } from "@t3tools/contracts";
+import { Platform } from "nitro-ui-core";
 import { msg } from "gt-i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -8,6 +9,7 @@ import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { environmentPresentations } from "../../state/environments.ts";
+import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { connectedEnvironmentIdsAtom } from "../../state/threadList.ts";
@@ -29,6 +31,14 @@ async function alertOpenSettings(title: string, message: string): Promise<void> 
   if ((await showAlert(title, message, buttons)) === 1) t3Platform().openAppSettings();
 }
 
+function readIgnoringBatteryOptimizations(): boolean {
+  try {
+    return t3Platform().isIgnoringBatteryOptimizations();
+  } catch {
+    return false;
+  }
+}
+
 type DirectPushEnvState =
   | { readonly kind: "loading" }
   | { readonly kind: "ready"; readonly status: DirectPushStatus }
@@ -37,9 +47,14 @@ type DirectPushEnvState =
 /** Settings → Notifications: OS notification permission and per-environment Direct Push. */
 export function NotificationsScreen() {
   const m = useMessages();
+  const isAndroid = Platform.OS === "android";
+  const keepAliveEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.keepAliveEnabled);
   const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const [permission, setPermission] = useState<NotificationPermission | "checking">("checking");
+  const [ignoringBattery, setIgnoringBattery] = useState<boolean>(() =>
+    isAndroid ? readIgnoringBatteryOptimizations() : true,
+  );
   const [requesting, setRequesting] = useState(false);
   const [pushStatuses, setPushStatuses] = useState<ReadonlyMap<EnvironmentId, DirectPushEnvState>>(
     () => new Map(),
@@ -81,11 +96,17 @@ export function NotificationsScreen() {
 
   useEffect(() => {
     let current = true;
-    const read = () =>
+    const read = () => {
       void readNotificationPermission().then((next) => {
         if (current) setPermission(next);
       });
-    read();
+      if (isAndroid && current) {
+        setIgnoringBattery(readIgnoringBatteryOptimizations());
+      }
+    };
+    void readNotificationPermission().then((next) => {
+      if (current) setPermission(next);
+    });
     const stop = onAppStateChange((state) => {
       if (state === "active") read();
     });
@@ -93,7 +114,7 @@ export function NotificationsScreen() {
       current = false;
       stop();
     };
-  }, []);
+  }, [isAndroid]);
 
   useEffect(() => {
     if (connectedIds.length === 0) return;
@@ -143,28 +164,57 @@ export function NotificationsScreen() {
     );
   };
 
-  const sendTestPush = async (environmentId: EnvironmentId) => {
+  const requestBatteryOptimization = () => {
+    if (!isAndroid) return;
+    try {
+      t3Platform().requestIgnoreBatteryOptimizations();
+    } catch {}
+    setIgnoringBattery(readIgnoringBatteryOptimizations());
+  };
+
+  const sendTestPush = async (environmentId: EnvironmentId, status: DirectPushStatus) => {
     if (sendingTestId !== null) return;
     setSendingTestId(environmentId);
+    const sendFeishu = status.feishu.configured;
     const result = await runAtomCommand(
       appAtomRegistry,
-      serverEnvironment.sendDirectPushTest,
+      sendFeishu
+        ? serverEnvironment.sendDirectPushFeishuTest
+        : serverEnvironment.sendDirectPushTest,
       { environmentId, input: {} },
       { reportFailure: false },
     );
     if (!mountedRef.current) return;
     setSendingTestId(null);
     if (result._tag !== "Success") {
-      void showAlert(
-        mNow(msg("Could not send test push.")),
-        mNow(msg("Check that FCM is configured on the server and this device is registered.")),
-      );
+      if (sendFeishu) {
+        void showAlert(
+          mNow(msg("Could not send Feishu test card.")),
+          mNow(
+            msg(
+              "Check that the Feishu bot App ID, secret, and target are configured on the server.",
+            ),
+          ),
+        );
+      } else {
+        void showAlert(
+          mNow(msg("Could not send test push.")),
+          mNow(msg("Check that FCM is configured on the server and this device is registered.")),
+        );
+      }
       return;
     }
-    void showAlert(
-      mNow(msg("Test push sent")),
-      mNow(msg`Sent to ${{ count: result.value.sent }} device(s).`),
-    );
+    if (sendFeishu) {
+      void showAlert(
+        mNow(msg("Feishu test card sent")),
+        mNow(msg`Delivered ${{ count: result.value.sent }} card(s).`),
+      );
+    } else {
+      void showAlert(
+        mNow(msg("Test push sent")),
+        mNow(msg`Sent to ${{ count: result.value.sent }} device(s).`),
+      );
+    }
     loadPushStatuses(connectedIds);
   };
 
@@ -181,6 +231,33 @@ export function NotificationsScreen() {
           onChange={onNotificationsChange}
         />
       </GroupedSection>
+      {isAndroid ? (
+        <GroupedSection title={m(msg("Background connection"))}>
+          <ToggleRow
+            title={m(msg("Keep connected in background"))}
+            description={m(
+              msg(
+                "Keeps the WebSocket live with a silent low-priority notification so local alerts work in the background.",
+              ),
+            )}
+            value={keepAliveEnabled}
+            onChange={(value) => {
+              void savePreferences({ keepAliveEnabled: value });
+            }}
+          />
+          <GroupedRow
+            icon="bolt"
+            title={m(msg("Battery optimization"))}
+            detail={ignoringBattery ? m(msg("Unrestricted")) : m(msg("Restricted"))}
+            {...(ignoringBattery
+              ? {}
+              : {
+                  subtitle: m(msg("Tap to allow unrestricted background running")),
+                  onPress: requestBatteryOptimization,
+                })}
+          />
+        </GroupedSection>
+      ) : null}
       {connectedIds.length === 0 ? (
         <Note>
           {m(msg("Connect to a server to check direct push status and send a test notification."))}
@@ -191,21 +268,29 @@ export function NotificationsScreen() {
             const label =
               presentations.get(environmentId)?.entry.target.label ?? String(environmentId);
             const state = pushStatuses.get(environmentId) ?? { kind: "loading" as const };
+            const feishuConfigured = state.kind === "ready" && state.status.feishu.configured;
+            const fcmConfigured = state.kind === "ready" && state.status.configured;
             const detail =
               state.kind === "loading"
                 ? m(msg("Checking"))
                 : state.kind === "error"
                   ? m(msg("Unavailable"))
-                  : state.status.configured
-                    ? m(msg`${{ count: state.status.deviceCount }} device(s)`)
-                    : m(msg("Not configured"));
-            const canTest = state.kind === "ready" && state.status.configured;
+                  : feishuConfigured && fcmConfigured
+                    ? m(msg`Feishu + FCM · ${{ count: state.status.onlineMobileCount }} online`)
+                    : feishuConfigured
+                      ? m(msg`Feishu · ${{ count: state.status.onlineMobileCount }} mobile online`)
+                      : fcmConfigured
+                        ? m(msg`FCM configured · ${{ count: state.status.deviceCount }} device(s)`)
+                        : m(msg("Not configured"));
+            const canTest = state.kind === "ready" && (feishuConfigured || fcmConfigured);
             const subtitle =
               state.kind === "error"
                 ? state.message
-                : canTest
-                  ? m(msg("Tap to send test push"))
-                  : null;
+                : feishuConfigured
+                  ? m(msg("Tap to send Feishu test card"))
+                  : fcmConfigured
+                    ? m(msg("Tap to send test push"))
+                    : null;
             return (
               <GroupedRow
                 key={environmentId}
@@ -213,8 +298,8 @@ export function NotificationsScreen() {
                 title={label}
                 detail={sendingTestId === environmentId ? m(msg("Sending…")) : detail}
                 {...(subtitle === null ? {} : { subtitle })}
-                {...(canTest && sendingTestId === null
-                  ? { onPress: () => void sendTestPush(environmentId) }
+                {...(canTest && state.kind === "ready" && sendingTestId === null
+                  ? { onPress: () => void sendTestPush(environmentId, state.status) }
                   : {})}
               />
             );

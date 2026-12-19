@@ -1826,9 +1826,19 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.directPushSetServiceAccount,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    setDirectPushFeishuConfig: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-feishu-config",
+      tag: WS_METHODS.directPushSetFeishuConfig,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     sendDirectPushTest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:direct-push-test",
       tag: WS_METHODS.directPushSendTest,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    sendDirectPushFeishuTest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:direct-push-feishu-test",
+      tag: WS_METHODS.directPushSendFeishuTest,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
     registerPhoneDevice: createEnvironmentRpcCommand(runtime, {

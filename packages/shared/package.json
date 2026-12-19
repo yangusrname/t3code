@@ -9,6 +9,10 @@
       "types": "./src/fcm.ts",
       "import": "./src/fcm.ts"
     },
+    "./feishu": {
+      "types": "./src/feishu.ts",
+      "import": "./src/feishu.ts"
+    },
     "./formatBytes": {
       "types": "./src/formatBytes.ts",
       "import": "./src/formatBytes.ts"

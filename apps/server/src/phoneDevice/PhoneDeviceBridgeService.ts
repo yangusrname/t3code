@@ -341,6 +341,7 @@ const make = Effect.gen(function* () {
           activeStreams.set(deviceId, listeners);
         }
         listeners.add(queue);
+        yield* directPush.registerOnlineMobile(deviceId);
 
         for (const record of requests.values()) {
           if (
@@ -360,7 +361,10 @@ const make = Effect.gen(function* () {
                 current.delete(queue);
                 if (current.size === 0) activeStreams.delete(deviceId);
               }
-            }).pipe(Effect.andThen(Queue.shutdown(queue))),
+            }).pipe(
+              Effect.andThen(directPush.unregisterOnlineMobile(deviceId)),
+              Effect.andThen(Queue.shutdown(queue)),
+            ),
           ),
         );
       }),
