@@ -1208,4 +1208,100 @@ describe("AgentControlTowerService", () => {
         }).pipe(Effect.provide(harness.layer));
       }),
   );
+
+  it.effect(
+    "calls session.resume only once per active waiting session with no prompts, ignores unknown prompt kinds, and re-hydrates after gateway.draining or session exit",
+    () =>
+      Effect.gen(function* () {
+        let sessionPresent = true;
+        const harness = yield* makeHarness({
+          servedProfiles: ["default"],
+          wsHandler: (method) => {
+            if (method === "session.active_list") {
+              return Effect.succeed({
+                sessions: sessionPresent
+                  ? [
+                      {
+                        id: "sess-sudo-wait",
+                        title: "Sudo Wait",
+                        source: "local",
+                        status: "waiting",
+                        last_active: 1797659800,
+                      },
+                    ]
+                  : [],
+              });
+            }
+            if (method === "approval.pending") {
+              return Effect.succeed({ approvals: [] });
+            }
+            if (method === "session.resume") {
+              return Effect.succeed({
+                session_id: "sess-sudo-wait",
+                execution_generation: 15,
+                prompts: [
+                  {
+                    kind: "sudo_prompt",
+                    prompt_id: "sudo-1",
+                    execution_generation: 15,
+                  },
+                ],
+              });
+            }
+            if (method === "subagent.list") {
+              return Effect.succeed({ subagents: [], delegations: [] });
+            }
+            if (method === "process.list") {
+              return Effect.succeed({ processes: [] });
+            }
+            return Effect.succeed({});
+          },
+        });
+
+        const resumeCallCount = () =>
+          Ref.get(harness.wsCalls).pipe(
+            Effect.map((calls) => calls.filter((c) => c.method === "session.resume").length),
+          );
+
+        yield* Effect.gen(function* () {
+          const tower = yield* AgentControlTowerService.AgentControlTowerService;
+          yield* Deferred.await(harness.subscribed);
+
+          // First snapshot hydrates once; unknown kind "sudo_prompt" is NOT coerced into hermes_approval.
+          const snap1 = yield* tower.getSnapshot();
+          expect(snap1.needsYou).toEqual([]);
+          expect(yield* resumeCallCount()).toBe(1);
+
+          // Repeated snapshots on the same active waiting session must NOT re-call session.resume.
+          yield* tower.getSnapshot();
+          yield* tower.getSnapshot();
+          expect(yield* resumeCallCount()).toBe(1);
+
+          // gateway.draining clears hydratedSessionKeys so reconnect re-hydrates once.
+          yield* harness.publishEvent({
+            method: "gateway.draining",
+            params: { code: 4001, reason: "restart" },
+            receivedAt: "2026-12-19T06:22:00.000Z",
+          });
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+
+          yield* tower.getSnapshot();
+          expect(yield* resumeCallCount()).toBe(2);
+          yield* tower.getSnapshot();
+          expect(yield* resumeCallCount()).toBe(2);
+
+          // Session disappears then reappears -> pruned on exit, re-hydrated once on return.
+          sessionPresent = false;
+          yield* tower.getSnapshot();
+          expect(yield* resumeCallCount()).toBe(2);
+
+          sessionPresent = true;
+          yield* tower.getSnapshot();
+          expect(yield* resumeCallCount()).toBe(3);
+          yield* tower.getSnapshot();
+          expect(yield* resumeCallCount()).toBe(3);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
 });

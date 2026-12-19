@@ -143,6 +143,10 @@ function normalizeDisplayProfile(profileId?: string): string {
   return trimmed && trimmed.length > 0 ? trimmed : "default";
 }
 
+function sessionMapKey(profileId: string, sessionId: string): string {
+  return `${profileId}\0${sessionId}`;
+}
+
 function promptMapKey(profileId: string, sessionId: string, promptId: string): string {
   return `${profileId}\0${sessionId}\0${promptId}`;
 }
@@ -298,6 +302,7 @@ const make = Effect.gen(function* () {
   const livePrompts = new Map<string, TrackedHermesPrompt>();
   const alertedPromptKeys = new Set<string>();
   const sessionProfileBySessionId = new Map<string, string>();
+  const hydratedSessionKeys = new Set<string>();
 
   const sendUrgentPromptAlert = Effect.fn("AgentControlTowerService.sendUrgentPromptAlert")(
     function* (prompt: TrackedHermesPrompt) {
@@ -358,6 +363,10 @@ const make = Effect.gen(function* () {
   const handleGatewayEvent = Effect.fn("AgentControlTowerService.handleGatewayEvent")(function* (
     event: HermesGatewayEvent,
   ) {
+    if (event.method === "gateway.draining") {
+      hydratedSessionKeys.clear();
+      return;
+    }
     const parsed = extractHermesPromptEvent(event, sessionProfileBySessionId);
     if (!parsed) return;
 
@@ -482,7 +491,7 @@ const make = Effect.gen(function* () {
           };
           livePrompts.set(key, tracked);
           yield* sendUrgentPromptAlert(tracked);
-        } else {
+        } else if (kind === "approval") {
           const command = asOptionalString(prompt.command);
           const description = asOptionalString(prompt.description);
           const tracked: TrackedHermesPrompt = {
@@ -503,6 +512,7 @@ const make = Effect.gen(function* () {
         }
       }
 
+      hydratedSessionKeys.add(sessionMapKey(profileId, sessionId));
       return { executionGeneration: topGen, seenKeys };
     },
   );
@@ -630,7 +640,9 @@ const make = Effect.gen(function* () {
     }
 
     let servedProfiles: Array<string> = [];
-    if (gatewayStatus === "connected") {
+    if (gatewayStatus !== "connected") {
+      hydratedSessionKeys.clear();
+    } else {
       servedProfiles = yield* listServedProfiles();
 
       for (const profileId of servedProfiles) {
@@ -644,6 +656,7 @@ const make = Effect.gen(function* () {
 
         const activeRecord = asRecord(activeRaw.value);
         const rawSessions = Array.isArray(activeRecord?.sessions) ? activeRecord.sessions : [];
+        const activeSessionKeys = new Set<string>();
 
         for (const rawSession of rawSessions) {
           const row = asRecord(rawSession);
@@ -652,6 +665,8 @@ const make = Effect.gen(function* () {
           const sessionId = asOptionalString(row.id ?? row.session_key);
           if (!sessionId) continue;
 
+          const currentSessionKey = sessionMapKey(profileId, sessionId);
+          activeSessionKeys.add(currentSessionKey);
           recordSessionProfile(sessionId, profileId);
 
           const scopedParams: Record<string, unknown> = {
@@ -677,18 +692,21 @@ const make = Effect.gen(function* () {
               : [];
             const activePromptKeys = new Set<string>();
 
-            const needsHydration = rawApprovals.some((rawApproval) => {
-              const approval = asRecord(rawApproval);
-              if (!approval) return false;
-              const promptId = asOptionalString(approval.request_id ?? approval.prompt_id);
-              if (!promptId) return false;
-              const key = promptMapKey(profileId, sessionId, promptId);
-              const cachedGen = livePrompts.get(key)?.executionGeneration;
-              const payloadGen = asOptionalPositiveInt(
-                approval.execution_generation ?? approval.executionGeneration,
-              );
-              return payloadGen === undefined && (cachedGen === undefined || cachedGen < 1);
-            });
+            const alreadyHydrated = hydratedSessionKeys.has(currentSessionKey);
+            const needsHydration =
+              !alreadyHydrated &&
+              rawApprovals.some((rawApproval) => {
+                const approval = asRecord(rawApproval);
+                if (!approval) return false;
+                const promptId = asOptionalString(approval.request_id ?? approval.prompt_id);
+                if (!promptId) return false;
+                const key = promptMapKey(profileId, sessionId, promptId);
+                const cachedGen = livePrompts.get(key)?.executionGeneration;
+                const payloadGen = asOptionalPositiveInt(
+                  approval.execution_generation ?? approval.executionGeneration,
+                );
+                return payloadGen === undefined && (cachedGen === undefined || cachedGen < 1);
+              });
 
             if (needsHydration) {
               const hydrated = yield* hydrateSessionPrompts(profileId, sessionId, capturedAt);
@@ -766,6 +784,7 @@ const make = Effect.gen(function* () {
           );
           if (
             !sessionHydrated &&
+            !hydratedSessionKeys.has(currentSessionKey) &&
             rawStatus === "waiting" &&
             !hasPendingApproval &&
             !hasLiveClarifyBeforeHydration
@@ -882,6 +901,13 @@ const make = Effect.gen(function* () {
             subagents,
             processes,
           });
+        }
+
+        const profilePrefix = sessionMapKey(profileId, "");
+        for (const key of hydratedSessionKeys) {
+          if (key.startsWith(profilePrefix) && !activeSessionKeys.has(key)) {
+            hydratedSessionKeys.delete(key);
+          }
         }
       }
     }
