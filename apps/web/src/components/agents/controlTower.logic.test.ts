@@ -296,8 +296,18 @@ describe("controlTower.logic", () => {
       adoptedThreadId: ThreadId.make("adopted-1"),
     });
 
+    const runningWithoutFlag = makeExternal({
+      id: "ext-running-no-flag",
+      sessionId: "claude-2",
+      running: true,
+      readOnlyWhileRunning: false,
+      adoptedThreadId: null,
+    });
+
     expect(isExternalSessionReadOnly(live)).toBe(true);
     expect(externalSessionAdoptionState(live)).toBe("read_only_live");
+    expect(isExternalSessionReadOnly(runningWithoutFlag)).toBe(true);
+    expect(externalSessionAdoptionState(runningWithoutFlag)).toBe("read_only_live");
     expect(isExternalSessionReadOnly(idle)).toBe(false);
     expect(externalSessionAdoptionState(idle)).toBe("adoptable");
     expect(externalSessionAdoptionState(adopted)).toBe("adopted");
@@ -377,6 +387,21 @@ describe("controlTower.logic", () => {
       choice: "deny",
       requestId: "req-1",
     });
+
+    expect(
+      buildNeedsYouRespondInput(
+        makeNeedsYou({
+          id: "c-invalid",
+          kind: "hermes_room_approval",
+          roomId: "room-1",
+          memberId: "lead",
+          taskId: "task-1",
+          promptId: "req-1",
+          executionGeneration: 2,
+        }),
+        { type: "choice", choice: "always" },
+      ),
+    ).toBeNull();
 
     expect(
       buildNeedsYouRespondInput(

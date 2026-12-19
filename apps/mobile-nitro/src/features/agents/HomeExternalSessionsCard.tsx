@@ -10,6 +10,7 @@ import {
   buildAdoptSessionInput,
   externalSessionAdoptionState,
   formatExternalSessionSourceLabel,
+  isExternalSessionReadOnly,
   sortExternalSessions,
 } from "@t3tools/shared/controlTower";
 import { AsyncResult } from "effect/reactivity";
@@ -125,7 +126,7 @@ export function HomeExternalSessionsCard(props: {
                     label={formatExternalSessionSourceLabel(session.source)}
                     color={theme.secondary}
                   />
-                  {session.readOnlyWhileRunning ? (
+                  {isExternalSessionReadOnly(session) ? (
                     <BadgePill label={m(msg("Read-only"))} color={theme.warning} />
                   ) : null}
                 </View>

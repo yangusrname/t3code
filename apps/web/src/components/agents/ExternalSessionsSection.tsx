@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 import {
   externalSessionAdoptionState,
   formatExternalSessionSourceLabel,
+  isExternalSessionReadOnly,
   normalizeControlTowerTimestampMs,
   sortExternalSessions,
 } from "./controlTower.logic";
@@ -85,7 +86,7 @@ export function ExternalSessionsSection({
                         {gt`Running`}
                       </Badge>
                     ) : null}
-                    {session.readOnlyWhileRunning ? (
+                    {isExternalSessionReadOnly(session) ? (
                       <Badge size="sm" variant="warning">
                         {gt`Read-only while running`}
                       </Badge>

@@ -1,3 +1,4 @@
+import { useAtomRefresh } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -25,7 +26,7 @@ import {
   SendIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -85,9 +86,11 @@ function gatewayBadgeVariant(status: "connected" | "offline" | "draining") {
 function ControlTowerInboxSection({
   environmentId,
   canOperate,
+  onRefreshed,
 }: {
   readonly environmentId: EnvironmentId;
   readonly canOperate: boolean;
+  readonly onRefreshed?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -157,6 +160,7 @@ function ControlTowerInboxSection({
     }
     setReplyDrafts((current) => ({ ...current, [item.sessionId]: "" }));
     inboxQuery.refresh();
+    onRefreshed?.();
     void navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId, threadId: result.value.threadId },
@@ -305,6 +309,16 @@ function EnvironmentControlTowerContent({
       input: { includeExternal: true },
     }),
   );
+  const refreshBadgeSnapshot = useAtomRefresh(
+    serverEnvironment.controlTowerSnapshot({
+      environmentId,
+      input: { includeExternal: false },
+    }),
+  );
+  const refreshSnapshots = () => {
+    snapshotQuery.refresh();
+    refreshBadgeSnapshot();
+  };
 
   const respondNeedsYou = useAtomCommand(serverEnvironment.respondControlTowerNeedsYou, {
     reportFailure: false,
@@ -331,11 +345,13 @@ function EnvironmentControlTowerContent({
   const [tailLoading, setTailLoading] = useState(false);
   const [tailError, setTailError] = useState<string | null>(null);
   const [steering, setSteering] = useState(false);
+  const tailRequestSeqRef = useRef(0);
 
   const snapshot = snapshotQuery.data;
   const totals = countControlTowerTotals(snapshot);
 
   const loadSubagentTail = async (node: ControlTowerSubagentNode) => {
+    const seq = ++tailRequestSeqRef.current;
     if (node.source !== "hermes_subagent" || !node.sessionId || !node.subagentId) {
       setTailResult(null);
       setTailError(null);
@@ -352,6 +368,7 @@ function EnvironmentControlTowerContent({
         subagentId: node.subagentId,
       },
     });
+    if (seq !== tailRequestSeqRef.current) return;
     setTailLoading(false);
     if (result._tag !== "Success") {
       if (!isAtomCommandInterrupted(result)) {
@@ -363,10 +380,20 @@ function EnvironmentControlTowerContent({
     setTailResult(result.value);
   };
 
+  const closeTailDrawer = () => {
+    tailRequestSeqRef.current += 1;
+    setInspectedNode(null);
+    setTailResult(null);
+    setTailError(null);
+    setTailLoading(false);
+  };
+
   const handleInspectNode = (node: ControlTowerSubagentNode) => {
+    tailRequestSeqRef.current += 1;
     setInspectedNode(node);
     setTailResult(null);
     setTailError(null);
+    setTailLoading(false);
     if (node.source === "hermes_subagent" && node.sessionId && node.subagentId) {
       void loadSubagentTail(node);
     }
@@ -387,7 +414,7 @@ function EnvironmentControlTowerContent({
       }
       return false;
     }
-    snapshotQuery.refresh();
+    refreshSnapshots();
     toastManager.add({
       type: "success",
       title: result.value.resolved ? gt`Response sent` : gt`Request already resolved`,
@@ -414,7 +441,7 @@ function EnvironmentControlTowerContent({
       type: result.value.accepted ? "success" : "warning",
       title: result.value.accepted ? gt`Steering instruction sent` : gt`Agent did not accept steer`,
     });
-    snapshotQuery.refresh();
+    refreshSnapshots();
     return result.value.accepted;
   };
 
@@ -437,14 +464,21 @@ function EnvironmentControlTowerContent({
       type: "success",
       title: result.value.stopped ? gt`Stop signal sent` : gt`Agent already stopped`,
     });
-    snapshotQuery.refresh();
+    refreshSnapshots();
     if (inspectedNode !== null && inspectedNode.id === key) {
-      setInspectedNode(null);
+      closeTailDrawer();
     }
     return true;
   };
 
   const handleAdopt = async (session: ControlTowerExternalSessionItem) => {
+    if (session.adoptedThreadId !== null) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId: session.adoptedThreadId },
+      });
+      return;
+    }
     if (!canOperate || adoptingId !== null) return;
     setAdoptingId(session.id);
     const result = await adoptSession({
@@ -463,7 +497,7 @@ function EnvironmentControlTowerContent({
       }
       return;
     }
-    snapshotQuery.refresh();
+    refreshSnapshots();
     if (result.value.readOnlyWhileRunning) {
       toastManager.add({
         type: "info",
@@ -515,7 +549,7 @@ function EnvironmentControlTowerContent({
             size="xs"
             variant="outline"
             disabled={snapshotQuery.isPending}
-            onClick={() => snapshotQuery.refresh()}
+            onClick={refreshSnapshots}
           >
             <RefreshCwIcon />
             <span>{snapshotQuery.isPending ? gt`Refreshing…` : gt`Refresh`}</span>
@@ -529,7 +563,7 @@ function EnvironmentControlTowerContent({
           <AlertDescription>
             <span>{snapshotQuery.error}</span>
             <div>
-              <Button size="xs" variant="outline" onClick={() => snapshotQuery.refresh()}>
+              <Button size="xs" variant="outline" onClick={refreshSnapshots}>
                 <RefreshCwIcon />
                 <span>{gt`Retry`}</span>
               </Button>
@@ -590,7 +624,11 @@ function EnvironmentControlTowerContent({
             onInterrupt={handleInterrupt}
           />
 
-          <ControlTowerInboxSection environmentId={environmentId} canOperate={canOperate} />
+          <ControlTowerInboxSection
+            environmentId={environmentId}
+            canOperate={canOperate}
+            onRefreshed={refreshSnapshots}
+          />
 
           <ExternalSessionsSection
             environmentId={environmentId}
@@ -601,6 +639,7 @@ function EnvironmentControlTowerContent({
           />
 
           <SubagentTailDrawer
+            key={inspectedNode?.id ?? "closed"}
             environmentId={environmentId}
             node={inspectedNode}
             tail={tailResult}
@@ -609,7 +648,7 @@ function EnvironmentControlTowerContent({
             canOperate={canOperate}
             steering={steering}
             interrupting={inspectedNode !== null && interruptingKey === inspectedNode.id}
-            onClose={() => setInspectedNode(null)}
+            onClose={closeTailDrawer}
             onRefreshTail={(node) => void loadSubagentTail(node)}
             onSteer={handleSteer}
             onInterrupt={(input) =>

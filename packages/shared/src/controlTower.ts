@@ -253,7 +253,7 @@ export function externalSessionAdoptionState(
   >,
 ): ControlTowerExternalAdoptionState {
   if (session.adoptedThreadId !== null) return "adopted";
-  if (session.readOnlyWhileRunning) return "read_only_live";
+  if (isExternalSessionReadOnly(session)) return "read_only_live";
   return "adoptable";
 }
 
@@ -431,14 +431,16 @@ export function buildNeedsYouRespondInput(
       ) {
         return null;
       }
-      const choice = payload.choice === "deny" ? "deny" : "once";
+      if (payload.choice !== "once" && payload.choice !== "deny") {
+        return null;
+      }
       return {
         kind: "hermes_room_approval",
         roomId: item.roomId,
         memberId: item.memberId,
         taskId: item.taskId,
         executionGeneration: item.executionGeneration,
-        choice,
+        choice: payload.choice,
         requestId: item.promptId,
       };
     }

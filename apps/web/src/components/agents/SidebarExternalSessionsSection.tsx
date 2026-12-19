@@ -25,6 +25,7 @@ import {
   buildAdoptSessionInput,
   externalSessionAdoptionState,
   formatExternalSessionSourceLabel,
+  isExternalSessionReadOnly,
   sortExternalSessions,
 } from "./controlTower.logic";
 
@@ -81,6 +82,13 @@ export function SidebarExternalSessionsSection({
       return;
     }
     snapshotQuery.refresh();
+    if (result.value.readOnlyWhileRunning) {
+      toastManager.add({
+        type: "info",
+        title: gt`Opened in read-only mode`,
+        description: gt`This external CLI session is still running live.`,
+      });
+    }
     onNavigate?.();
     void navigate({
       to: "/$environmentId/$threadId",
@@ -129,7 +137,7 @@ export function SidebarExternalSessionsSection({
                     <Badge size="sm" variant="outline">
                       {formatExternalSessionSourceLabel(session.source)}
                     </Badge>
-                    {session.readOnlyWhileRunning ? (
+                    {isExternalSessionReadOnly(session) ? (
                       <Badge size="sm" variant="warning">
                         {gt`Read-only`}
                       </Badge>
@@ -144,7 +152,13 @@ export function SidebarExternalSessionsSection({
                 >
                   {state === "read_only_live" ? <EyeIcon /> : <ExternalLinkIcon />}
                   <span>
-                    {isAdopting ? gt`Opening…` : state === "adopted" ? gt`Open` : gt`Open in T3`}
+                    {isAdopting
+                      ? gt`Opening…`
+                      : state === "adopted"
+                        ? gt`Open`
+                        : state === "read_only_live"
+                          ? gt`Open read-only`
+                          : gt`Open in T3`}
                   </span>
                 </Button>
               </li>

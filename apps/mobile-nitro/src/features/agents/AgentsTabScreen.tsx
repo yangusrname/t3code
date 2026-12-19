@@ -23,6 +23,7 @@ import {
   isControlTowerFailedStatus,
   isControlTowerRunningStatus,
   isControlTowerWaitingStatus,
+  isExternalSessionReadOnly,
   isProviderApprovalDecision,
   normalizeControlTowerTimestampMs,
   sortExternalSessions,
@@ -51,7 +52,7 @@ import { useSafeArea } from "../../ui/safeArea.ts";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, dismissKeyboard, impactHaptic } from "../../ui/uikit.ts";
+import { alert, dismissKeyboard, impactHaptic, promptSecret } from "../../ui/uikit.ts";
 import { PersonalAgentAutomationsTab } from "../personalAgent/PersonalAgentAutomationsTab.tsx";
 import {
   BadgePill,
@@ -118,8 +119,6 @@ function EnvironmentControlTowerPane(props: {
   const [busyNeedsYouId, setBusyNeedsYouId] = useState<string | null>(null);
   const [clarifyDrafts, setClarifyDrafts] = useState<Readonly<Record<string, string>>>({});
   const [clarifyRevisions, setClarifyRevisions] = useState<Readonly<Record<string, number>>>({});
-  const [secretDrafts, setSecretDrafts] = useState<Readonly<Record<string, string>>>({});
-  const [secretRevisions, setSecretRevisions] = useState<Readonly<Record<string, number>>>({});
   const [collapsedSessionIds, setCollapsedSessionIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -158,9 +157,6 @@ function EnvironmentControlTowerPane(props: {
       if (item.kind === "hermes_clarify") {
         setClarifyDrafts((current) => ({ ...current, [item.id]: "" }));
         setClarifyRevisions((current) => ({ ...current, [item.id]: (current[item.id] ?? 0) + 1 }));
-      } else if (item.kind === "t3_secret_request") {
-        setSecretDrafts((current) => ({ ...current, [item.id]: "" }));
-        setSecretRevisions((current) => ({ ...current, [item.id]: (current[item.id] ?? 0) + 1 }));
       }
       refreshSnapshots();
     });
@@ -271,6 +267,21 @@ function EnvironmentControlTowerPane(props: {
     });
   };
 
+  const needsYouKindLabel = (kind: ControlTowerNeedsYouItem["kind"]) => {
+    switch (kind) {
+      case "hermes_approval":
+        return m(msg("Hermes approval"));
+      case "hermes_clarify":
+        return m(msg("Clarification"));
+      case "hermes_room_approval":
+        return m(msg("Room approval"));
+      case "t3_runtime_request":
+        return m(msg("Runtime request"));
+      case "t3_secret_request":
+        return m(msg("Secret request"));
+    }
+  };
+
   const choiceLabel = (choice: string) => {
     switch (choice) {
       case "once":
@@ -379,7 +390,6 @@ function EnvironmentControlTowerPane(props: {
             const isBusy = busyNeedsYouId === item.id;
             const disabled = !canOperate || busyNeedsYouId !== null;
             const clarifyDraft = clarifyDrafts[item.id] ?? "";
-            const secretDraft = secretDrafts[item.id] ?? "";
             const approvalChoices =
               item.kind === "hermes_approval"
                 ? item.choices.length > 0
@@ -401,13 +411,13 @@ function EnvironmentControlTowerPane(props: {
                     {item.urgent ? (
                       <BadgePill label={m(msg("Urgent"))} color={theme.danger} />
                     ) : null}
-                    <BadgePill label={item.kind} color={theme.warning} />
+                    <BadgePill label={needsYouKindLabel(item.kind)} color={theme.warning} />
                     {item.profileId ? (
                       <BadgePill label={item.profileId} color={theme.secondary} />
                     ) : null}
                   </View>
                   <Text fontSize={15} fontWeight="semibold" color={theme.foreground}>
-                    {item.title.trim() || item.kind}
+                    {item.title.trim() || needsYouKindLabel(item.kind)}
                   </Text>
                   {item.summary.trim() ? (
                     <Text fontSize={13} color={theme.secondary}>
@@ -589,58 +599,57 @@ function EnvironmentControlTowerPane(props: {
                   ) : null}
 
                   {item.kind === "t3_secret_request" ? (
-                    <View layout={{ gap: 8 }}>
-                      <View
-                        layout={{
-                          paddingLeft: 12,
-                          paddingRight: 12,
-                          paddingTop: 6,
-                          paddingBottom: 6,
-                        }}
-                        style={{ background: theme.inputBackground, cornerRadius: 10 }}
-                      >
-                        <TextInput
-                          key={`secret-${item.id}-${secretRevisions[item.id] ?? 0}`}
-                          defaultValue={secretDraft}
-                          placeholder={m(msg("Enter secret value…"))}
-                          onTextChanged={(event) =>
-                            setSecretDrafts((current) => ({
-                              ...current,
-                              [item.id]: event.text,
-                            }))
-                          }
-                          layout={{ height: 32 }}
-                        />
-                      </View>
-                      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                        <Button
-                          label={isBusy ? m(msg("Saving…")) : m(msg("Save secret"))}
-                          tone="primary"
-                          compact
-                          disabled={disabled || !secretDraft.trim()}
-                          onPress={() =>
+                    <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      <Button
+                        label={isBusy ? m(msg("Saving…")) : m(msg("Enter secret…"))}
+                        tone="primary"
+                        compact
+                        disabled={disabled}
+                        onPress={() => {
+                          void promptSecret({
+                            title: item.title.trim() || m(msg("Secret request")),
+                            ...(item.summary.trim() ? { message: item.summary.trim() } : {}),
+                            placeholder: m(msg("Enter secret value…")),
+                            confirmText: m(msg("Save secret")),
+                          }).then((value) => {
+                            if (value === undefined || value.trim().length === 0) return;
                             handleRespond(
                               item,
                               buildNeedsYouRespondInput(item, {
                                 type: "secret_save",
-                                secret: secretDraft,
+                                secret: value,
                               }),
-                            )
-                          }
-                        />
+                            );
+                          });
+                        }}
+                      />
+                      <Button
+                        label={m(msg("Decline"))}
+                        tone="danger"
+                        compact
+                        disabled={disabled}
+                        onPress={() =>
+                          handleRespond(
+                            item,
+                            buildNeedsYouRespondInput(item, { type: "secret_decline" }),
+                          )
+                        }
+                      />
+                      {item.threadId !== null ? (
                         <Button
-                          label={m(msg("Decline"))}
-                          tone="danger"
+                          label={m(msg("Open thread"))}
+                          tone="secondary"
                           compact
-                          disabled={disabled}
                           onPress={() =>
-                            handleRespond(
-                              item,
-                              buildNeedsYouRespondInput(item, { type: "secret_decline" }),
+                            props.onOpenThread(
+                              props.environmentId,
+                              item.threadId!,
+                              item.title.trim() || m(msg("Thread")),
+                              "",
                             )
                           }
                         />
-                      </View>
+                      ) : null}
                     </View>
                   ) : null}
                 </View>
@@ -924,7 +933,7 @@ function EnvironmentControlTowerPane(props: {
                     {session.running ? (
                       <BadgePill label={m(msg("Running"))} color={theme.working} />
                     ) : null}
-                    {session.readOnlyWhileRunning ? (
+                    {isExternalSessionReadOnly(session) ? (
                       <BadgePill label={m(msg("Read-only while running"))} color={theme.warning} />
                     ) : null}
                     {session.livenessBadges.map((badge) => (

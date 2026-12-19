@@ -14,7 +14,7 @@ import {
 import { msg } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, TextInput, type TextInputRef, View } from "nitro-ui-renderer";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 
 import { useMessages } from "../../i18n/messages.ts";
@@ -65,63 +65,54 @@ export function SubagentTailScreen({
   const [steering, setSteering] = useState(false);
   const [interrupting, setInterrupting] = useState(false);
   const inputRef = useRef<TextInputRef | null>(null);
+  const mountedRef = useRef(true);
+  const tailRequestSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      tailRequestSeqRef.current += 1;
+    };
+  }, []);
+
+  const loadTail = useCallback(() => {
+    if (!isHermesTailSupported || !node.sessionId || !node.subagentId) return;
+    const seq = ++tailRequestSeqRef.current;
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.getControlTowerSubagentTail,
+      {
+        environmentId,
+        input: {
+          ...(node.profileId ? { profileId: node.profileId } : {}),
+          sessionId: node.sessionId,
+          subagentId: node.subagentId,
+        },
+      },
+      { reportFailure: false },
+    ).then((result) => {
+      if (!mountedRef.current || seq !== tailRequestSeqRef.current) return;
+      setLoading(false);
+      const failure = commandError(result, m);
+      if (failure !== null || result._tag !== "Success") {
+        setErrorDetail(failure ?? m(msg("Could not load output tail.")));
+        return;
+      }
+      setTail(result.value);
+    });
+  }, [environmentId, isHermesTailSupported, m, node.profileId, node.sessionId, node.subagentId]);
 
   const fetchTail = () => {
     if (!isHermesTailSupported || !node.sessionId || !node.subagentId) return;
     setLoading(true);
     setErrorDetail(null);
-    void runAtomCommand(
-      appAtomRegistry,
-      serverEnvironment.getControlTowerSubagentTail,
-      {
-        environmentId,
-        input: {
-          ...(node.profileId ? { profileId: node.profileId } : {}),
-          sessionId: node.sessionId,
-          subagentId: node.subagentId,
-        },
-      },
-      { reportFailure: false },
-    ).then((result) => {
-      setLoading(false);
-      const failure = commandError(result, m);
-      if (failure !== null || result._tag !== "Success") {
-        setErrorDetail(failure ?? m(msg("Could not load output tail.")));
-        return;
-      }
-      setTail(result.value);
-    });
+    loadTail();
   };
 
   useEffect(() => {
-    if (!isHermesTailSupported || !node.sessionId || !node.subagentId) return;
-    let cancelled = false;
-    void runAtomCommand(
-      appAtomRegistry,
-      serverEnvironment.getControlTowerSubagentTail,
-      {
-        environmentId,
-        input: {
-          ...(node.profileId ? { profileId: node.profileId } : {}),
-          sessionId: node.sessionId,
-          subagentId: node.subagentId,
-        },
-      },
-      { reportFailure: false },
-    ).then((result) => {
-      if (cancelled) return;
-      setLoading(false);
-      const failure = commandError(result, m);
-      if (failure !== null || result._tag !== "Success") {
-        setErrorDetail(failure ?? m(msg("Could not load output tail.")));
-        return;
-      }
-      setTail(result.value);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [environmentId, isHermesTailSupported, m, node.profileId, node.sessionId, node.subagentId]);
+    loadTail();
+  }, [loadTail]);
 
   const handleSteer = () => {
     const input = buildSubagentSteerInput(node, steerDraft);
