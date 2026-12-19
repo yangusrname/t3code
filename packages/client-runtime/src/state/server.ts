@@ -1510,6 +1510,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.personalAgentEnsure,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    ensurePersonalAgentWorkspace: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:ensure-personal-agent-workspace",
+      tag: WS_METHODS.personalAgentEnsureWorkspace,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     rolloverPersonalAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:rollover-personal-agent",
       tag: WS_METHODS.personalAgentRollover,

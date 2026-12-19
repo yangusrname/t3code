@@ -3176,6 +3176,9 @@ export const layerOrchestrationDispatchWsRpc = (options: {
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
+      const externalSessionAdopterOpt = yield* Effect.serviceOption(
+        ExternalSessionAdopter.ExternalSessionAdopter,
+      );
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
@@ -3213,47 +3216,68 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               : {}),
           }).pipe(
             Effect.andThen(
-              startup
-                .enqueueCommand(
-                  (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            ("creationSource" in command ? command.creationSource : undefined) ??
-                            "web",
-                        }),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
-                      )
-                  ).pipe(
-                    Effect.provide(intakeContext),
-                    Effect.provideService(
-                      CanRememberProjectApproval,
-                      currentSession.scopes.includes(AuthSettingsWriteScope),
-                    ),
-                  ),
-                )
-                .pipe(
-                  Effect.tap((result) =>
-                    result.replayed ? Effect.void : recordClientCommandAnalytics(command),
-                  ),
-                  Effect.map((result) => ({ sequence: result.sequence })),
-                  Effect.mapError((cause) => {
-                    if (cause._tag === "EnvironmentAuthorizationError") return cause;
-                    const detail = userFacingDispatchErrorMessage(cause);
-                    return new OrchestrationV2DispatchCommandError({
+              Effect.gen(function* () {
+                if (
+                  Option.isSome(externalSessionAdopterOpt) &&
+                  (command.type === "message.dispatch" || command.type === "queued-run.edit")
+                ) {
+                  const readOnly =
+                    yield* externalSessionAdopterOpt.value.isThreadReadOnlyWhileExternalRunning(
+                      command.threadId,
+                    );
+                  if (readOnly) {
+                    const detail =
+                      "External CLI session is still running; thread is read-only until the external run finishes.";
+                    return yield* new OrchestrationV2DispatchCommandError({
                       commandId: command.commandId,
                       commandType: command.type,
-                      message: detail ?? "Failed to dispatch orchestration V2 command",
-                      ...(detail === undefined ? {} : { detail }),
-                      cause,
+                      message: detail,
+                      detail,
                     });
-                  }),
-                ),
+                  }
+                }
+                return yield* startup
+                  .enqueueCommand(
+                    (command.type === "prepared-run.retry"
+                      ? threadLaunch.retryPreparation(command)
+                      : ThreadMessageIntake.dispatchCommand(
+                          ThreadManagementService.withCreationProvenance(command, {
+                            createdBy: "user",
+                            creationSource:
+                              ("creationSource" in command ? command.creationSource : undefined) ??
+                              "web",
+                          }),
+                          {
+                            managesProviders:
+                              currentSession.scopes.includes(AuthProvidersManageScope),
+                          },
+                        )
+                    ).pipe(
+                      Effect.provide(intakeContext),
+                      Effect.provideService(
+                        CanRememberProjectApproval,
+                        currentSession.scopes.includes(AuthSettingsWriteScope),
+                      ),
+                    ),
+                  )
+                  .pipe(
+                    Effect.tap((result) =>
+                      result.replayed ? Effect.void : recordClientCommandAnalytics(command),
+                    ),
+                    Effect.map((result) => ({ sequence: result.sequence })),
+                    Effect.mapError((cause) => {
+                      if (cause._tag === "EnvironmentAuthorizationError") return cause;
+                      const detail = userFacingDispatchErrorMessage(cause);
+                      return new OrchestrationV2DispatchCommandError({
+                        commandId: command.commandId,
+                        commandType: command.type,
+                        message: detail ?? "Failed to dispatch orchestration V2 command",
+                        ...(detail === undefined ? {} : { detail }),
+                        cause,
+                      });
+                    }),
+                  );
+              }),
             ),
           ),
       });
@@ -4387,6 +4411,8 @@ const layerWsRpc = (
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.personalAgentEnsure]: (input) => personalAgent.ensure(input),
+          [WS_METHODS.personalAgentEnsureWorkspace]: (input) =>
+            personalAgent.ensureWorkspaceAndProvider(input),
           [WS_METHODS.personalAgentRollover]: (input) => personalAgent.rollover(input),
           [WS_METHODS.personalAgentSelectThread]: (input) => personalAgent.selectThread(input),
           [WS_METHODS.personalAgentGetHubOverview]: (_input) => personalAgentHub.getHubOverview(),

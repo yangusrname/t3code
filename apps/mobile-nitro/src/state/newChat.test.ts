@@ -9,20 +9,17 @@ import {
 import { Atom } from "effect/reactivity";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
-const { enqueueNewChat, ensurePersonalAgent, projectAtomResult, composerModelSelection } =
+const { enqueueNewChat, ensurePersonalAgentWorkspace, projectAtomResult, composerModelSelection } =
   vi.hoisted(() => ({
     enqueueNewChat: vi.fn<typeof import("./threadOutbox.ts").enqueueNewChat>(async () => ({
       queued: true,
     })),
-    ensurePersonalAgent: vi.fn(async (_arg: unknown) => ({
+    ensurePersonalAgentWorkspace: vi.fn(async (_arg: unknown) => ({
       _tag: "Success" as const,
       value: {
-        threadId: ThreadId.make("personal-thread"),
         projectId: ProjectId.make("personal-project"),
         providerInstanceId: ProviderInstanceId.make("hermes"),
         displayName: "Hermes",
-        created: true,
-        configuredHermesProvider: true,
       },
     })),
     projectAtomResult: {
@@ -45,7 +42,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
   return {
     ...actual,
     runAtomCommand: vi.fn(async (_registry: unknown, command: unknown, arg: unknown) => {
-      if (command === "ensurePersonalAgent") return ensurePersonalAgent(arg);
+      if (command === "ensurePersonalAgentWorkspace") return ensurePersonalAgentWorkspace(arg);
       throw new Error(`Unexpected command: ${String(command)}`);
     }),
   };
@@ -82,7 +79,7 @@ vi.mock("./server.ts", () => ({
           },
         },
       }),
-    ensurePersonalAgent: "ensurePersonalAgent",
+    ensurePersonalAgentWorkspace: "ensurePersonalAgentWorkspace",
   },
 }));
 vi.mock("./threadOutbox.ts", () => ({ enqueueNewChat }));
@@ -116,7 +113,7 @@ const pullRequestReference = "https://github.com/acme/repo/pull/123";
 
 beforeEach(() => {
   enqueueNewChat.mockClear();
-  ensurePersonalAgent.mockClear();
+  ensurePersonalAgentWorkspace.mockClear();
   appAtomRegistry.set(homeDomainFilterAtom, "all");
   projectAtomResult.current = {
     id: "project",
@@ -208,7 +205,7 @@ it("holds an incoming share until the sent draft is reset, and releases it when 
   await expect(failing).rejects.toThrow("disk full");
 });
 
-it("defaults beginNewChat() to personal domain and resolves ensurePersonalAgent when no project exists", async () => {
+it("defaults beginNewChat() to personal domain and resolves ensurePersonalAgentWorkspace when no project exists", async () => {
   projectAtomResult.current = null;
   composerModelSelection.current = undefined;
   beginNewChat();
@@ -227,7 +224,7 @@ it("defaults beginNewChat() to personal domain and resolves ensurePersonalAgent 
   });
 
   expect(result).toEqual({ failure: null, queued: true });
-  expect(ensurePersonalAgent).toHaveBeenCalledWith({
+  expect(ensurePersonalAgentWorkspace).toHaveBeenCalledWith({
     environmentId: EnvironmentId.make("env"),
     input: { autoConfigureHermes: true },
   });
@@ -264,7 +261,7 @@ it("preserves coding project and worktree defaults when beginNewChat specifies c
   });
 
   expect(result).toEqual({ failure: null, queued: true });
-  expect(ensurePersonalAgent).not.toHaveBeenCalled();
+  expect(ensurePersonalAgentWorkspace).not.toHaveBeenCalled();
   expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
     projectId,
     workspaceMode: "worktree",

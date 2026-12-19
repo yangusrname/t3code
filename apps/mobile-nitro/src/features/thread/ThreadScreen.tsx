@@ -52,6 +52,7 @@ import {
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   AuthOrchestrationOperateScope,
+  isHermesProviderInstance,
   isProviderNativeSubagentThread,
   type RunId,
   type ScopedThreadRef,
@@ -117,6 +118,7 @@ import {
 import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
+import { Button } from "../../ui/Button.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { appearanceTypographyAtom } from "../../ui/fonts.ts";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
@@ -447,6 +449,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const canUseInspector = useCanUseInspectorSheet() && inspectorPreview === undefined;
   const split = useOptionalSplitView();
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
+  const [externalReadOnlyDismissed, setExternalReadOnlyDismissed] = useState(false);
+  const externalReadOnlyLocked = params.readOnlyWhileRunning === true && !externalReadOnlyDismissed;
   const [inspectorTerminalId, setInspectorTerminalId] = useState<string | undefined>(undefined);
   const [previewTarget, setPreviewTarget] = useState<ThreadInspectorPreviewTarget | null>(null);
   const environmentLabel = useAtomValue(
@@ -564,9 +568,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         }
       : {}),
   });
-  const isHermesProvider =
-    providers?.find((provider) => provider.instanceId === shell?.providerInstanceId)?.driver ===
-    "hermes";
+  const isHermesProvider = isHermesProviderInstance(
+    shell?.providerInstanceId != null
+      ? threadServerConfig?.settings.providerInstances[shell.providerInstanceId]
+      : undefined,
+  );
   const threadDomain = classifyThreadDomain({
     threadId,
     projectId,
@@ -727,7 +733,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
   const backgroundTasks = shell?.pendingBackgroundTasks ?? [];
-  const hasComposer = !isProviderSubagent && !handoffClosesComposer;
+  const hasComposer = !isProviderSubagent && !handoffClosesComposer && !externalReadOnlyLocked;
   // Work waiting on the user always shows its own line; the toggle is for the rest.
   const canShowBackground =
     hasComposer && backgroundTasks.some((task) => task.needsUserAction !== true);
@@ -1622,6 +1628,33 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             }}
           >
             <ThreadHandoffCard thread={shell} />
+          </View>
+        ) : externalReadOnlyLocked ? (
+          <View
+            layout={{
+              position: "absolute",
+              left: contentSides.left + 12,
+              right: contentSides.right + 12,
+              bottom: insets.bottom + 8,
+              padding: 12,
+              gap: 8,
+              borderWidth: 1,
+            }}
+            style={{
+              background: theme.card,
+              borderColor: theme.warning,
+              cornerRadius: 12,
+            }}
+          >
+            <Text fontSize={13} fontWeight="semibold" color={theme.foreground}>
+              {m(msg("Read-only observation mode: external CLI session is still running"))}
+            </Text>
+            <Button
+              label={m(msg("Unlock"))}
+              tone="secondary"
+              compact
+              onPress={() => setExternalReadOnlyDismissed(true)}
+            />
           </View>
         ) : (
           <Composer

@@ -748,7 +748,13 @@ const make = Effect.gen(function* () {
             request_id: requestId,
             extra_prompt: null,
           })
-          .pipe(Effect.option);
+          .pipe(
+            Effect.asSome,
+            Effect.catchIf(isGatewayUnavailableError, () => Effect.succeedNone),
+            Effect.mapError((cause) =>
+              toIoError(`Failed to submit Hermes cron '${input.id}' via gateway.`, cause),
+            ),
+          );
         if (Option.isSome(submitted)) {
           return {
             id: input.id,
@@ -756,19 +762,26 @@ const make = Effect.gen(function* () {
             detail: `Submitted Hermes cron '${input.id}' via gateway.`,
           } satisfies PersonalHermesCronRunResult;
         }
-      }
-      const triggered = yield* bridge
-        .httpJson({
-          method: "POST",
-          path: `/api/cron/jobs/${encodeURIComponent(input.id)}/trigger${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
-        })
-        .pipe(Effect.option);
-      if (Option.isSome(triggered)) {
-        return {
-          id: input.id,
-          dispatched: true,
-          detail: `Triggered Hermes cron '${input.id}' via gateway.`,
-        } satisfies PersonalHermesCronRunResult;
+      } else {
+        const triggered = yield* bridge
+          .httpJson({
+            method: "POST",
+            path: `/api/cron/jobs/${encodeURIComponent(input.id)}/trigger${resolveProfileQuery(resolvedProfile.normalizedProfileId)}`,
+          })
+          .pipe(
+            Effect.asSome,
+            Effect.catchIf(isGatewayUnavailableError, () => Effect.succeedNone),
+            Effect.mapError((cause) =>
+              toIoError(`Failed to trigger Hermes cron '${input.id}' via gateway.`, cause),
+            ),
+          );
+        if (Option.isSome(triggered)) {
+          return {
+            id: input.id,
+            dispatched: true,
+            detail: `Triggered Hermes cron '${input.id}' via gateway.`,
+          } satisfies PersonalHermesCronRunResult;
+        }
       }
     }
 
@@ -1053,6 +1066,13 @@ const make = Effect.gen(function* () {
     "PersonalAutomationsService.markInboxRead",
   )(function* (input) {
     const normalizedProfileId = yield* normalizeHermesProfileId(input.profileId);
+    const gatewayStatus = yield* bridge.getStatus();
+    if (gatewayStatus !== "connected") {
+      return yield* new PersonalAgentHubError({
+        code: "unsupported",
+        detail: "Hermes gateway must be connected to mark inbox items read.",
+      });
+    }
     const read = input.read ?? true;
     const raw = yield* bridge
       .wsRpc<unknown>("inbox.read", {
@@ -1062,7 +1082,13 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.mapError((cause) =>
-          toIoError(`Failed to update inbox read state for '${input.sessionId}'.`, cause),
+          isGatewayUnavailableError(cause)
+            ? new PersonalAgentHubError({
+                code: "unsupported",
+                detail: "Hermes gateway must be connected to mark inbox items read.",
+                cause,
+              })
+            : toIoError(`Failed to update inbox read state for '${input.sessionId}'.`, cause),
         ),
       );
     const record = asRecord(raw) ?? {};

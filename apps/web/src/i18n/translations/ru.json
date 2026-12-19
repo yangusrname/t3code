@@ -7324,7 +7324,9 @@
       }
     ]
   ],
+  "9c76aca39f8f86ea": "Read-only observation mode: external CLI session is still running",
   "e45dcf348dd8213e": "Это подключение не может изменять треды.",
+  "d4aec451e6a5a7bf": "External CLI session is still running",
   "4cf9f622f256004d": "Рабочая папка недоступна",
   "4a57287a5c4bd4c6": "Подготовка машины",
   "0d6d366bbbfd7ebe": "Откат беседы",

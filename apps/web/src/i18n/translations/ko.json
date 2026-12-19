@@ -6194,7 +6194,9 @@
       }
     ]
   ],
+  "9c76aca39f8f86ea": "Read-only observation mode: external CLI session is still running",
   "e45dcf348dd8213e": "이 연결로는 스레드를 변경할 수 없습니다.",
+  "d4aec451e6a5a7bf": "External CLI session is still running",
   "4cf9f622f256004d": "작업 폴더를 찾을 수 없음",
   "4a57287a5c4bd4c6": "머신 준비 중",
   "0d6d366bbbfd7ebe": "대화 되감는 중",

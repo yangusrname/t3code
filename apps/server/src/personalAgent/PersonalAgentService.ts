@@ -64,6 +64,7 @@ export class PersonalAgentService extends Context.Service<
       {
         readonly projectId: ProjectId;
         readonly providerInstanceId: ProviderInstanceId;
+        readonly displayName: string;
       },
       PersonalAgentError
     >;
@@ -510,6 +511,7 @@ const make = Effect.gen(function* () {
       return {
         projectId,
         providerInstanceId: resolvedProvider.providerInstanceId,
+        displayName,
       };
     });
 

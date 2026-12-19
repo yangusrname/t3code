@@ -6653,7 +6653,9 @@
       }
     ]
   ],
+  "9c76aca39f8f86ea": "Read-only observation mode: external CLI session is still running",
   "e45dcf348dd8213e": "Esta conexión no puede cambiar hilos.",
+  "d4aec451e6a5a7bf": "External CLI session is still running",
   "4cf9f622f256004d": "Falta la carpeta de trabajo",
   "4a57287a5c4bd4c6": "Preparando la máquina",
   "0d6d366bbbfd7ebe": "Volviendo atrás en la conversación",

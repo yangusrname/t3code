@@ -13297,6 +13297,7 @@
   "c090d9a671e29ce6": "Reconnect this environment to load the conversation.",
   "b93a0fc300745519": "Could not sync messages",
   "31bba4f1e8eedc76": "Syncing messages…",
+  "9c76aca39f8f86ea": "Read-only observation mode: external CLI session is still running",
   "df4264a13829e7f0": "Loading messages…",
   "ed12ae36a17a12b7": [
     [

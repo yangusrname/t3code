@@ -587,8 +587,44 @@ const make = Effect.gen(function* () {
         LIVE_RUN_STATUSES.has(shell.status) ||
         (shell.activityRunStatus !== null && shell.activityRunStatus !== undefined) ||
         (shell.runningSubagentCount ?? 0) > 0;
+      let hasPendingSecretRequest = false;
+      if (isRunning) {
+        const recordsOpt = yield* threads
+          .getThreadRecords(shell.id, ["runs", "turnItems"], {
+            turnItemTypes: ["secret_request"],
+            messageRoles: [],
+          })
+          .pipe(Effect.option);
+        if (Option.isSome(recordsOpt)) {
+          const runById = new Map(recordsOpt.value.runs.map((run) => [run.id, run]));
+          for (const item of recordsOpt.value.turnItems) {
+            if (item.type !== "secret_request" || item.secretStatus !== "pending") continue;
+            const run =
+              item.runId === null || item.runId === undefined ? undefined : runById.get(item.runId);
+            if (!run || ThreadManagement.isTerminalRunStatus(run.status)) continue;
+            hasPendingSecretRequest = true;
+            needsYou.push({
+              id: `t3_secret_request:${shell.id}:${item.id}`,
+              kind: "t3_secret_request",
+              urgent: true,
+              title: item.label || shell.title,
+              summary: item.reason,
+              profileId: null,
+              sessionId: null,
+              threadId: shell.id,
+              roomId: null,
+              promptId: item.id,
+              executionGeneration: null,
+              choices: ["save", "decline"],
+              allowPermanent: false,
+              createdAt: DateTime.formatIso(item.updatedAt),
+            });
+          }
+        }
+      }
       const needsAttention =
         pending !== null ||
+        hasPendingSecretRequest ||
         shell.hasActionableProposedPlan ||
         (shell.pendingGuestMessageCount ?? 0) > 0 ||
         shell.status === "failed";
@@ -904,6 +940,85 @@ const make = Effect.gen(function* () {
           }
         }
       }
+
+      const roomsListOpt = yield* bridge
+        .wsRpc("groups.list_all", { limit: 50 })
+        .pipe(Effect.option);
+      if (Option.isSome(roomsListOpt)) {
+        const roomsRecord = asRecord(roomsListOpt.value);
+        const rawRooms = Array.isArray(roomsListOpt.value)
+          ? roomsListOpt.value
+          : Array.isArray(roomsRecord?.rooms)
+            ? roomsRecord.rooms
+            : [];
+        const activeRooms = rawRooms
+          .map((rawRoom) => {
+            const room = asRecord(rawRoom);
+            if (!room) return null;
+            if (room.disbanded_at !== undefined && room.disbanded_at !== null) return null;
+            if (room.disbandedAt !== undefined && room.disbandedAt !== null) return null;
+            const roomId = asOptionalString(room.room_id ?? room.roomId);
+            if (!roomId) return null;
+            const roomName = asOptionalString(room.name) ?? roomId;
+            return { roomId, roomName };
+          })
+          .filter(
+            (entry): entry is { readonly roomId: string; readonly roomName: string } =>
+              entry !== null,
+          );
+
+        const roomStates = yield* Effect.forEach(
+          activeRooms,
+          (room) =>
+            bridge.wsRpc("groups.state", { room_id: room.roomId }).pipe(
+              Effect.option,
+              Effect.map((stateOpt) => ({ room, stateOpt })),
+            ),
+          { concurrency: 4 },
+        );
+
+        for (const { room, stateOpt } of roomStates) {
+          if (Option.isNone(stateOpt)) continue;
+          const stateRecord = asRecord(stateOpt.value);
+          const driverStatus = asRecord(stateRecord?.driver_status);
+          const rawPending = Array.isArray(driverStatus?.pending_actions)
+            ? driverStatus.pending_actions
+            : [];
+          for (const rawAction of rawPending) {
+            const action = asRecord(rawAction);
+            if (!action || action.kind !== "approval") continue;
+            const requestId = asOptionalString(action.request_id ?? action.requestId);
+            const memberId = asOptionalString(action.member_id ?? action.memberId);
+            const taskId = asOptionalString(action.task_id ?? action.taskId);
+            const executionGeneration = asOptionalPositiveInt(
+              action.execution_generation ?? action.executionGeneration,
+            );
+            if (!requestId || !memberId || !taskId || executionGeneration === undefined) continue;
+            const approval = asRecord(action.approval);
+            const command = asOptionalString(approval?.command);
+            const description = asOptionalString(approval?.description);
+            needsYou.push({
+              id: `hermes_room_approval:${room.roomId}:${requestId}`,
+              kind: "hermes_room_approval",
+              urgent: true,
+              title: description ?? command ?? `Room approval (${room.roomName})`,
+              summary: description ?? command ?? `${memberId} needs approval in ${room.roomName}.`,
+              profileId: null,
+              sessionId: asOptionalString(action.session_id ?? action.sessionId) ?? null,
+              threadId: null,
+              roomId: room.roomId,
+              promptId: requestId,
+              executionGeneration,
+              memberId,
+              taskId,
+              choices: ["once", "deny"],
+              allowPermanent: false,
+              ...(command !== undefined ? { command } : {}),
+              createdAt: capturedAt,
+            });
+          }
+        }
+      }
     }
 
     for (const prompt of livePrompts.values()) {
@@ -1113,6 +1228,19 @@ const make = Effect.gen(function* () {
     "AgentControlTowerService.steerAgent",
   )(function* (input) {
     if (input.target === "t3_thread") {
+      if (Option.isSome(externalSessionAdopterOpt)) {
+        const readOnly =
+          yield* externalSessionAdopterOpt.value.isThreadReadOnlyWhileExternalRunning(
+            input.threadId,
+          );
+        if (readOnly) {
+          return yield* new PersonalAgentHubError({
+            code: "conflict",
+            detail:
+              "External CLI session is still running; thread is read-only until the external run finishes.",
+          });
+        }
+      }
       const projectId = yield* resolveThreadProjectId(input.threadId);
       const uuid = yield* random.uuidV4();
       yield* threads

@@ -296,7 +296,7 @@ export async function startNewChat(input: {
   if (draft.domain === "personal" && draft.projectId === null) {
     const ensured = await runAtomCommand(
       appAtomRegistry,
-      serverEnvironment.ensurePersonalAgent,
+      serverEnvironment.ensurePersonalAgentWorkspace,
       {
         environmentId,
         input: { autoConfigureHermes: true },

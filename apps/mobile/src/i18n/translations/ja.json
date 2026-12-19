@@ -12823,6 +12823,7 @@
   "c090d9a671e29ce6": "会話を読み込むにはこの環境に再接続してください。",
   "b93a0fc300745519": "メッセージを同期できませんでした",
   "31bba4f1e8eedc76": "メッセージを同期しています…",
+  "9c76aca39f8f86ea": "Read-only observation mode: external CLI session is still running",
   "df4264a13829e7f0": "メッセージを読み込んでいます…",
   "ed12ae36a17a12b7": [
     [

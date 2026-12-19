@@ -59,6 +59,7 @@ import { ActiveAgentsTreeSection } from "./ActiveAgentsTreeSection";
 import {
   buildAdoptSessionInput,
   countControlTowerTotals,
+  isExternalSessionReadOnly,
   normalizeControlTowerTimestampMs,
 } from "./controlTower.logic";
 import { ExternalSessionsSection } from "./ExternalSessionsSection";
@@ -476,6 +477,7 @@ function EnvironmentControlTowerContent({
       void navigate({
         to: "/$environmentId/$threadId",
         params: { environmentId, threadId: session.adoptedThreadId },
+        ...(isExternalSessionReadOnly(session) ? { search: { externalReadOnly: true } } : {}),
       });
       return;
     }
@@ -508,6 +510,7 @@ function EnvironmentControlTowerContent({
     void navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId, threadId: result.value.threadId },
+      ...(result.value.readOnlyWhileRunning ? { search: { externalReadOnly: true } } : {}),
     });
   };
 

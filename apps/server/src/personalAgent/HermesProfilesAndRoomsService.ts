@@ -35,8 +35,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Stream from "effect/Stream";
 
 import * as DirectPushService from "../push/DirectPushService.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as HermesGatewayBridge from "./gateway/HermesGatewayBridge.ts";
-import { expandPersonalPath } from "./personalPathPolicy.ts";
+import { expandPersonalPath, HERMES_PROFILE_SLUG_PATTERN } from "./personalPathPolicy.ts";
 
 export class HermesProfilesAndRoomsService extends Context.Service<
   HermesProfilesAndRoomsService,
@@ -289,9 +290,15 @@ function extractPendingApprovals(
     const key = requestId
       ? `${requestId}:${taskId}:${executionGeneration ?? 0}`
       : `${memberId}:${taskId}:${executionGeneration ?? 0}:${kind}`;
+    const approval = asRecord(action.approval);
     const summary =
-      asOptionalString(action.summary ?? action.message ?? action.detail) ??
-      `${memberId} is waiting for your approval.`;
+      asOptionalString(
+        approval?.description ??
+          approval?.command ??
+          action.summary ??
+          action.message ??
+          action.detail,
+      ) ?? `${memberId} is waiting for your approval.`;
     approvals.push({ key, summary });
   }
   return approvals;
@@ -433,12 +440,32 @@ const make = Effect.gen(function* () {
     });
 
     const profilesDir = path.join(hermesHome, "profiles");
+    const realProfilesDirOpt = yield* fs.realPath(profilesDir).pipe(Effect.option);
     const entries = yield* fs.readDirectory(profilesDir).pipe(Effect.orElseSucceed(() => []));
     for (const entry of [...entries].sort()) {
-      if (!entry || entry.startsWith(".") || entry === "main" || entry === "default") continue;
+      if (
+        !entry ||
+        entry.startsWith(".") ||
+        entry === "main" ||
+        entry === "default" ||
+        !HERMES_PROFILE_SLUG_PATTERN.test(entry)
+      ) {
+        continue;
+      }
       const entryPath = path.join(profilesDir, entry);
+      const isSymlink = Option.isSome(yield* fs.readLink(entryPath).pipe(Effect.option));
+      if (isSymlink) continue;
       const stat = yield* fs.stat(entryPath).pipe(Effect.option);
       if (Option.isNone(stat) || stat.value.type !== "Directory") continue;
+      if (Option.isSome(realProfilesDirOpt)) {
+        const realEntryOpt = yield* fs.realPath(entryPath).pipe(Effect.option);
+        if (
+          Option.isNone(realEntryOpt) ||
+          !isWithinRoot(path, realEntryOpt.value, realProfilesDirOpt.value)
+        ) {
+          continue;
+        }
+      }
       const meta = yield* readProfileMetadata(entryPath);
       profiles.push({
         name: entry,

@@ -69,6 +69,7 @@ import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   hasEnabledHermesProvider,
+  isHermesProviderInstance,
   type ProjectId,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
@@ -729,9 +730,11 @@ function ChatsContent() {
     }
     return allThreads.filter((thread) => {
       const config = serverConfigs.get(thread.environmentId);
-      const isHermesProvider =
-        config?.providers.find((provider) => provider.instanceId === thread.providerInstanceId)
-          ?.driver === "hermes";
+      const isHermesProvider = isHermesProviderInstance(
+        thread.providerInstanceId !== null
+          ? config?.settings.providerInstances[thread.providerInstanceId]
+          : undefined,
+      );
       const domain = classifyThreadDomain({
         threadId: thread.id,
         projectId: thread.projectId,
@@ -2073,12 +2076,13 @@ function ChatsContent() {
           environmentId={
             personalAgentEntry?.environmentId ?? connectedEnvironments[0]!.environmentId
           }
-          onOpenThread={(environmentId, threadId, title, subtitle) =>
+          onOpenThread={(environmentId, threadId, title, subtitle, readOnlyWhileRunning) =>
             selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
               environmentId,
               threadId,
               title,
               subtitle,
+              ...(readOnlyWhileRunning ? { readOnlyWhileRunning: true } : {}),
             })
           }
         />

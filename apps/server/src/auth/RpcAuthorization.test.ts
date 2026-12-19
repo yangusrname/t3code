@@ -749,6 +749,86 @@ it.effect("answering a secret request with a reference needs provider management
   }),
 );
 
+it.effect(
+  "controlTower.respondNeedsYou reference secret answer and steerAgent sign-out require provider management",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            typeof WS_METHODS.controlTowerRespondNeedsYou | typeof WS_METHODS.controlTowerSteerAgent
+          > =>
+            tag !== WS_METHODS.controlTowerRespondNeedsYou &&
+            tag !== WS_METHODS.controlTowerSteerAgent,
+        ),
+      );
+      const handled: string[] = [];
+      const handlers = Layer.mergeAll(
+        group.toLayerHandler(WS_METHODS.controlTowerRespondNeedsYou, (input) =>
+          Effect.sync(() => {
+            handled.push(input.kind === "t3_secret_request" ? input.answer.type : input.kind);
+            return { resolved: true };
+          }),
+        ),
+        group.toLayerHandler(WS_METHODS.controlTowerSteerAgent, () =>
+          Effect.sync(() => {
+            handled.push("steer");
+            return { accepted: true };
+          }),
+        ),
+      );
+      const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+        );
+      const referencePayload = {
+        kind: "t3_secret_request" as const,
+        threadId: ThreadId.make("thread"),
+        turnItemId: TurnItemId.make("item"),
+        answer: {
+          type: "reference" as const,
+          reference: {
+            provider: SecretProviderId.make("personal"),
+            reference: "op://Private/OpenAI/credential",
+          },
+        },
+      };
+      const savePayload = {
+        kind: "t3_secret_request" as const,
+        threadId: ThreadId.make("thread"),
+        turnItemId: TurnItemId.make("item"),
+        answer: { type: "save" as const, secret: "typed-value" },
+      };
+
+      const operate = yield* clientWith(AuthOrchestrationOperateScope);
+      expect(
+        yield* operate[WS_METHODS.controlTowerRespondNeedsYou](referencePayload).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      yield* operate[WS_METHODS.controlTowerRespondNeedsYou](savePayload);
+      expect(handled).toEqual(["save"]);
+
+      expect(
+        yield* operate[WS_METHODS.controlTowerSteerAgent]({
+          target: "t3_thread",
+          threadId: ThreadId.make("thread"),
+          text: "/logout",
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+
+      const manage = yield* clientWith(AuthOrchestrationOperateScope, AuthProvidersManageScope);
+      yield* manage[WS_METHODS.controlTowerRespondNeedsYou](referencePayload);
+      yield* manage[WS_METHODS.controlTowerSteerAgent]({
+        target: "t3_thread",
+        threadId: ThreadId.make("thread"),
+        text: "/logout",
+      });
+      expect(handled).toEqual(["save", "reference", "steer"]);
+    }),
+);
+
 it.effect("requires task permission before attaching a prepared worktree to a thread", () =>
   Effect.gen(function* () {
     const group = WsRpcGroup.omit(

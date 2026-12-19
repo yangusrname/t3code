@@ -71,6 +71,7 @@ const startMockGateway = (options?: {
   readonly usePointerSocket?: boolean;
   readonly largeResponseBytes?: number;
   readonly oversidedControlBytes?: number;
+  readonly overrideSelectedSubprotocol?: (protocols: Set<string>) => string | false;
 }) =>
   Effect.gen(function* () {
     const rootDir = yield* makeTempShortDir;
@@ -173,6 +174,9 @@ const startMockGateway = (options?: {
             path: "/api/ws",
             maxPayload: 8 * 1024 * 1024,
             handleProtocols: (protocols) => {
+              if (options?.overrideSelectedSubprotocol !== undefined) {
+                return options.overrideSelectedSubprotocol(protocols);
+              }
               if (protocols.has("hermes-gateway-v1")) {
                 return "hermes-gateway-v1";
               }
@@ -830,5 +834,22 @@ describe("HermesGatewayBridge", () => {
         }).pipe(Effect.provide(makeBridgeLayer(unauthorized.hermesHome)));
         expect(unauthorized.httpRequests).toHaveLength(3);
       }),
+  );
+
+  it.effect("fails with protocol error when WebSocket does not echo hermes-gateway-v1", () =>
+    Effect.gen(function* () {
+      const mock = yield* startMockGateway({
+        overrideSelectedSubprotocol: (protocols) =>
+          [...protocols].find((p) => p !== "hermes-gateway-v1") ?? false,
+      });
+      const exit = yield* Effect.gen(function* () {
+        const bridge = yield* HermesGatewayBridge.HermesGatewayBridge;
+        return yield* Effect.exit(bridge.wsRpc("ping"));
+      }).pipe(Effect.provide(makeBridgeLayer(mock.hermesHome)));
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(String(exit.cause)).toContain("Expected WebSocket subprotocol 'hermes-gateway-v1'");
+      }
+    }),
   );
 });

@@ -124,6 +124,19 @@ export const PersonalAgentEnsureResult = Schema.Struct({
 });
 export type PersonalAgentEnsureResult = typeof PersonalAgentEnsureResult.Type;
 
+export const PersonalAgentEnsureWorkspaceInput = Schema.Struct({
+  profileId: Schema.optionalKey(TrimmedNonEmptyString),
+  autoConfigureHermes: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalAgentEnsureWorkspaceInput = typeof PersonalAgentEnsureWorkspaceInput.Type;
+
+export const PersonalAgentEnsureWorkspaceResult = Schema.Struct({
+  projectId: ProjectId,
+  providerInstanceId: ProviderInstanceId,
+  displayName: TrimmedString,
+});
+export type PersonalAgentEnsureWorkspaceResult = typeof PersonalAgentEnsureWorkspaceResult.Type;
+
 export const PersonalAgentRolloverInput = Schema.Struct({
   archivePrevious: Schema.optionalKey(Schema.Boolean),
 });

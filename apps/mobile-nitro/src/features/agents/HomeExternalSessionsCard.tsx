@@ -34,6 +34,7 @@ export function HomeExternalSessionsCard(props: {
     threadId: ThreadId,
     title: string,
     subtitle: string,
+    readOnlyWhileRunning?: boolean,
   ) => void;
 }) {
   const theme = useTheme();
@@ -55,7 +56,13 @@ export function HomeExternalSessionsCard(props: {
   const handleOpen = (session: ControlTowerExternalSessionItem) => {
     const title = session.title.trim() || session.sessionId;
     if (session.adoptedThreadId !== null) {
-      props.onOpenThread(props.environmentId, session.adoptedThreadId, title, "");
+      props.onOpenThread(
+        props.environmentId,
+        session.adoptedThreadId,
+        title,
+        "",
+        isExternalSessionReadOnly(session),
+      );
       return;
     }
     if (!canOperate || adoptingId !== null) return;
@@ -77,7 +84,13 @@ export function HomeExternalSessionsCard(props: {
       }
       impactHaptic();
       appAtomRegistry.refresh(snapshotAtom);
-      props.onOpenThread(props.environmentId, result.value.threadId, title, "");
+      props.onOpenThread(
+        props.environmentId,
+        result.value.threadId,
+        title,
+        "",
+        result.value.readOnlyWhileRunning,
+      );
     });
   };
 

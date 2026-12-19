@@ -91,6 +91,7 @@ function EnvironmentControlTowerPane(props: {
     threadId: ThreadId,
     title: string,
     subtitle: string,
+    readOnlyWhileRunning?: boolean,
   ) => void;
   readonly onOpenTail: (environmentId: EnvironmentId, node: ControlTowerSubagentNode) => void;
 }) {
@@ -185,7 +186,13 @@ function EnvironmentControlTowerPane(props: {
   const handleAdopt = (session: ControlTowerExternalSessionItem) => {
     const title = session.title.trim() || session.sessionId;
     if (session.adoptedThreadId !== null) {
-      props.onOpenThread(props.environmentId, session.adoptedThreadId, title, "");
+      props.onOpenThread(
+        props.environmentId,
+        session.adoptedThreadId,
+        title,
+        "",
+        isExternalSessionReadOnly(session),
+      );
       return;
     }
     if (!canOperate || adoptingId !== null) return;
@@ -204,7 +211,13 @@ function EnvironmentControlTowerPane(props: {
       }
       impactHaptic();
       refreshSnapshots();
-      props.onOpenThread(props.environmentId, result.value.threadId, title, "");
+      props.onOpenThread(
+        props.environmentId,
+        result.value.threadId,
+        title,
+        "",
+        result.value.readOnlyWhileRunning,
+      );
     });
   };
 
@@ -611,16 +624,18 @@ function EnvironmentControlTowerPane(props: {
                             ...(item.summary.trim() ? { message: item.summary.trim() } : {}),
                             placeholder: m(msg("Enter secret value…")),
                             confirmText: m(msg("Save secret")),
-                          }).then((value) => {
-                            if (value === undefined || value.trim().length === 0) return;
-                            handleRespond(
-                              item,
-                              buildNeedsYouRespondInput(item, {
-                                type: "secret_save",
-                                secret: value,
-                              }),
-                            );
-                          });
+                          })
+                            .then((value) => {
+                              if (value === undefined || value.trim().length === 0) return;
+                              handleRespond(
+                                item,
+                                buildNeedsYouRespondInput(item, {
+                                  type: "secret_save",
+                                  secret: value,
+                                }),
+                              );
+                            })
+                            .catch(() => {});
                         }}
                       />
                       <Button
@@ -1013,12 +1028,14 @@ export function AgentsTabScreen() {
     threadId: ThreadId,
     title: string,
     subtitle: string,
+    readOnlyWhileRunning?: boolean,
   ) => {
     selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
       environmentId,
       threadId,
       title,
       subtitle,
+      ...(readOnlyWhileRunning ? { readOnlyWhileRunning: true } : {}),
     });
   };
 

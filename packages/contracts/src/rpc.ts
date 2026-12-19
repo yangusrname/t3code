@@ -56,6 +56,8 @@ import {
 import {
   PersonalAgentEnsureInput,
   PersonalAgentEnsureResult,
+  PersonalAgentEnsureWorkspaceInput,
+  PersonalAgentEnsureWorkspaceResult,
   PersonalAgentError,
   PersonalAgentRolloverInput,
   PersonalAgentRolloverResult,
@@ -801,6 +803,7 @@ export const WS_METHODS = {
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   personalAgentEnsure: "personalAgent.ensure",
+  personalAgentEnsureWorkspace: "personalAgent.ensureWorkspace",
   personalAgentRollover: "personalAgent.rollover",
   personalAgentSelectThread: "personalAgent.selectThread",
   personalAgentGetHubOverview: "personalAgent.getHubOverview",
@@ -1504,6 +1507,12 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
 const WsPersonalAgentEnsureRpc = Rpc.make(WS_METHODS.personalAgentEnsure, {
   payload: PersonalAgentEnsureInput,
   success: PersonalAgentEnsureResult,
+  error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
+});
+
+const WsPersonalAgentEnsureWorkspaceRpc = Rpc.make(WS_METHODS.personalAgentEnsureWorkspace, {
+  payload: PersonalAgentEnsureWorkspaceInput,
+  success: PersonalAgentEnsureWorkspaceResult,
   error: Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]),
 });
 
@@ -3377,6 +3386,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsPersonalAgentEnsureRpc,
+  WsPersonalAgentEnsureWorkspaceRpc,
   WsPersonalAgentRolloverRpc,
   WsPersonalAgentSelectThreadRpc,
   WsPersonalAgentGetHubOverviewRpc,

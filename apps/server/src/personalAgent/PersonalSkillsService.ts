@@ -622,6 +622,9 @@ const make = Effect.gen(function* () {
           input.lockedKeys.has(name) ||
           input.lockedKeys.has(id);
 
+        const disabledMarkerExists = yield* fileSystem
+          .exists(pathApi.join(dir, ".disabled"))
+          .pipe(Effect.orElseSucceed(() => false));
         found.push({
           dirName,
           relDir,
@@ -632,7 +635,7 @@ const make = Effect.gen(function* () {
             description: parsed.description ?? "",
             source: input.source,
             path: skillFilePath,
-            enabled: !isSkillDisabled(input.disabledSkills, name),
+            enabled: !disabledMarkerExists && !isSkillDisabled(input.disabledSkills, name),
             locked,
             usageCount,
           },
@@ -811,9 +814,36 @@ const make = Effect.gen(function* () {
         );
     }
 
-    yield* settingsService
-      .updateSettings({ disabledSkills: nextDisabled })
-      .pipe(Effect.mapError((cause) => toIoError("Failed to update disabled skills.", cause)));
+    if (normalizedProfileId === undefined) {
+      yield* settingsService
+        .updateSettings({ disabledSkills: nextDisabled })
+        .pipe(Effect.mapError((cause) => toIoError("Failed to update disabled skills.", cause)));
+    } else if (!syncedViaGateway) {
+      const markerPath = pathApi.join(pathApi.dirname(found.summary.path), ".disabled");
+      if (input.enabled) {
+        yield* fileSystem
+          .remove(markerPath, { force: true })
+          .pipe(
+            Effect.mapError((cause) =>
+              toIoError(
+                `Failed to enable skill '${skillName}' for profile '${normalizedProfileId}'.`,
+                cause,
+              ),
+            ),
+          );
+      } else {
+        yield* fileSystem
+          .writeFileString(markerPath, "")
+          .pipe(
+            Effect.mapError((cause) =>
+              toIoError(
+                `Failed to disable skill '${skillName}' for profile '${normalizedProfileId}'.`,
+                cause,
+              ),
+            ),
+          );
+      }
+    }
 
     if (syncedViaGateway) {
       yield* reloadGatewaySessionsForProfile(normalizedProfileId).pipe(Effect.ignore);

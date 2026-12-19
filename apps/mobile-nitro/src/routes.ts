@@ -69,6 +69,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly threadId: ThreadId;
     readonly title: string;
     readonly subtitle: string;
+    readonly readOnlyWhileRunning?: boolean;
   };
   PullRequest: {
     readonly environmentId: EnvironmentId;

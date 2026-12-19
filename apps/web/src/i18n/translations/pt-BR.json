@@ -6660,7 +6660,9 @@
       }
     ]
   ],
+  "9c76aca39f8f86ea": "Read-only observation mode: external CLI session is still running",
   "e45dcf348dd8213e": "Esta conexão não pode alterar threads.",
+  "d4aec451e6a5a7bf": "External CLI session is still running",
   "4cf9f622f256004d": "Pasta de trabalho ausente",
   "4a57287a5c4bd4c6": "Preparando a máquina",
   "0d6d366bbbfd7ebe": "Voltando a conversa",

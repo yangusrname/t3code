@@ -3761,7 +3761,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    if (projects.length === 0) {
+    if ((projects.length === 0 || domainFilter === "personal") && personalAgentEntry) {
       void handleOpenPersonalAgent();
       return;
     }

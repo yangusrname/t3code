@@ -9,6 +9,7 @@ import {
   HermesGatewayError,
   type OrchestrationV2ThreadShell,
   PersonalAgentHubError,
+  type PersonalTmuxSession,
   type Project,
   ProjectId,
   ProviderDriverKind,
@@ -126,6 +127,7 @@ const makeHarness = (options?: {
     const eventPubSub = yield* PubSub.unbounded<HermesGatewayEvent>();
     const personalProjectId = options?.personalProjectId ?? ProjectId.make("project-personal-work");
     const homeDir = options?.homeDir ?? "/home/user";
+    let currentTmuxSessions = [...(options?.tmuxSessions ?? [])];
     let savedPersonalProjectId: ProjectId | null =
       options?.savedPersonalProjectId !== undefined
         ? options.savedPersonalProjectId
@@ -273,7 +275,7 @@ const makeHarness = (options?: {
     const hostTasksService = {
       getSnapshot: () =>
         Effect.succeed({
-          tmuxSessions: [...(options?.tmuxSessions ?? [])],
+          tmuxSessions: [...currentTmuxSessions],
           orcaSessions: [...(options?.orcaSessions ?? [])],
           subagentThreads: [],
           capturedAt: "2026-12-19T06:00:00.000Z",
@@ -318,6 +320,9 @@ const makeHarness = (options?: {
       acpImportCalls,
       personalEnsureCalls,
       settingsUpdates,
+      setTmuxSessions: (next: ReadonlyArray<PersonalTmuxSession>) => {
+        currentTmuxSessions = [...next];
+      },
       completedSourcesSeen,
       wsCalls,
       projectMap,
@@ -567,7 +572,8 @@ describe("ExternalSessionAdopter", () => {
         const claude = sessions.find((s) => s.sessionId === "11111111-1111-4111-8111-111111111111");
         expect(claude?.domain).toBe("coding");
         expect(claude?.gitRoot).toBe("/repo/app");
-        expect(claude?.running).toBe(false);
+        expect(claude?.running).toBe(true);
+        expect(claude?.readOnlyWhileRunning).toBe(true);
         expect(claude?.livenessBadges.some((b) => b.kind === "orca")).toBe(true);
 
         const cli = sessions.find((s) => s.sessionId === "hermes-cli-1");
@@ -902,6 +908,68 @@ describe("ExternalSessionAdopter", () => {
             onlyProviderSessionId: "66666666-6666-4666-8666-666666666666",
           },
         ]);
+      }),
+  );
+
+  it.effect(
+    "marks scanner sessions with liveness badges as running and enforces read-only until idle",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          gatewayStatus: "offline",
+          scanCandidates: [{ path: "/tmp/my-tmux-app", name: "my-tmux-app" } as never],
+          tmuxSessions: [{ name: "my-tmux-app", attached: true, windows: 1, panes: 1 } as never],
+          recentThreadsByPath: {
+            "/tmp/my-tmux-app": [
+              {
+                _tag: "Importable",
+                thread: {
+                  source: "claudeAgent",
+                  providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+                  providerSessionId: "claude-live-1",
+                  title: "Live tmux task",
+                  model: "claude-sonnet-4-5",
+                  createdAt: "2026-12-19T06:00:00.000Z",
+                  updatedAt: "2026-12-19T06:00:00.000Z",
+                  messages: [],
+                  omittedMessageCount: 0,
+                },
+                source: {
+                  provider: "claudeAgent",
+                  providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+                  providerSessionId: "claude-live-1",
+                  filePath: "/home/user/.claude/s1.jsonl",
+                  size: 100,
+                  mtimeMs: 1,
+                  device: 1,
+                  inode: 1,
+                  birthtimeMs: 1,
+                },
+                worktree: null,
+              },
+            ],
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const adopter = yield* ExternalSessionAdopter.ExternalSessionAdopter;
+          const listed = yield* adopter.listExternalSessions();
+          expect(listed).toHaveLength(1);
+          expect(listed[0]?.running).toBe(true);
+          expect(listed[0]?.readOnlyWhileRunning).toBe(true);
+          expect(listed[0]?.livenessBadges).toHaveLength(1);
+
+          const adopted = yield* adopter.adoptSession({
+            source: "claudeAgent",
+            sessionId: "claude-live-1",
+            cwd: "/tmp/my-tmux-app",
+          });
+          expect(adopted.readOnlyWhileRunning).toBe(true);
+          expect(yield* adopter.isThreadReadOnlyWhileExternalRunning(adopted.threadId)).toBe(true);
+
+          harness.setTmuxSessions([]);
+          expect(yield* adopter.isThreadReadOnlyWhileExternalRunning(adopted.threadId)).toBe(false);
+        }).pipe(Effect.provide(harness.adopterLayer));
       }),
   );
 });

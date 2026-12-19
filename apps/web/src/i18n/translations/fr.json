@@ -6701,7 +6701,9 @@
       }
     ]
   ],
+  "9c76aca39f8f86ea": "Read-only observation mode: external CLI session is still running",
   "e45dcf348dd8213e": "Cette connexion ne peut pas modifier les fils.",
+  "d4aec451e6a5a7bf": "External CLI session is still running",
   "4cf9f622f256004d": "Dossier de travail introuvable",
   "4a57287a5c4bd4c6": "Préparation de la machine",
   "0d6d366bbbfd7ebe": "Retour en arrière dans la conversation",

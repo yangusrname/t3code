@@ -72,6 +72,7 @@ export class ExternalSessionAdopter extends Context.Service<
     readonly adoptSession: (
       input: ControlTowerAdoptSessionInput,
     ) => Effect.Effect<ControlTowerAdoptSessionResult, PersonalAgentHubError>;
+    readonly isThreadReadOnlyWhileExternalRunning: (threadId: ThreadId) => Effect.Effect<boolean>;
   }
 >()("t3/personalAgent/ExternalSessionAdopter") {}
 
@@ -197,6 +198,72 @@ const make = Effect.gen(function* () {
   const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
   const settingsServiceOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const homeDirOpt = yield* Effect.serviceOption(HostProcess.HomeDirectory);
+  const adoptedSessionsByThreadId = new Map<
+    ThreadId,
+    {
+      readonly source: ControlTowerAdoptSessionInput["source"];
+      readonly profileId?: string;
+      readonly sessionId: string;
+      readonly title?: string;
+      readonly cwd?: string;
+    }
+  >();
+
+  const recordAdoptedSession = (threadId: ThreadId, input: ControlTowerAdoptSessionInput) => {
+    adoptedSessionsByThreadId.set(threadId, {
+      source: input.source,
+      ...(input.profileId !== undefined ? { profileId: input.profileId } : {}),
+      sessionId: input.sessionId,
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(typeof input.cwd === "string" ? { cwd: input.cwd } : {}),
+    });
+  };
+
+  const isScannerSessionCurrentlyRunning = Effect.fn(
+    "ExternalSessionAdopter.isScannerSessionCurrentlyRunning",
+  )(function* (input: {
+    readonly sessionId: string;
+    readonly title?: string;
+    readonly cwd?: string | null;
+  }) {
+    if (Option.isNone(hostTasksOpt)) return false;
+    const hostTasks = yield* hostTasksOpt.value.getSnapshot().pipe(
+      Effect.orElseSucceed(() => ({
+        tmuxSessions: [] as ReadonlyArray<PersonalTmuxSession>,
+        orcaSessions: [] as ReadonlyArray<PersonalOrcaSession>,
+        subagentThreads: [],
+        capturedAt: "",
+      })),
+    );
+    return (
+      matchLivenessBadges({
+        sessionId: input.sessionId,
+        title: input.title ?? "",
+        cwd: input.cwd ?? null,
+        tmuxSessions: hostTasks.tmuxSessions,
+        orcaSessions: hostTasks.orcaSessions,
+      }).length > 0
+    );
+  });
+
+  const isThreadReadOnlyWhileExternalRunning: ExternalSessionAdopter["Service"]["isThreadReadOnlyWhileExternalRunning"] =
+    Effect.fn("ExternalSessionAdopter.isThreadReadOnlyWhileExternalRunning")(function* (threadId) {
+      const entry = adoptedSessionsByThreadId.get(threadId);
+      if (!entry) return false;
+      const stillRunning =
+        entry.source === "hermes"
+          ? yield* isHermesSessionCurrentlyRunning(entry.profileId, entry.sessionId)
+          : yield* isScannerSessionCurrentlyRunning({
+              sessionId: entry.sessionId,
+              ...(entry.title !== undefined ? { title: entry.title } : {}),
+              cwd: entry.cwd ?? null,
+            });
+      if (!stillRunning) {
+        adoptedSessionsByThreadId.delete(threadId);
+        return false;
+      }
+      return true;
+    });
 
   const loadCompletedSources = Effect.fn("ExternalSessionAdopter.loadCompletedSources")(
     function* () {
@@ -413,6 +480,14 @@ const make = Effect.gen(function* () {
           seenIds.add(itemId);
           const cwd = outcome.worktree?.path ?? candidate.path;
           const gitRoot = yield* resolveGitRoot(cwd);
+          const livenessBadges = matchLivenessBadges({
+            sessionId: thread.providerSessionId,
+            title: thread.title,
+            cwd,
+            tmuxSessions: hostTasks.tmuxSessions,
+            orcaSessions: hostTasks.orcaSessions,
+          });
+          const running = livenessBadges.length > 0;
           items.push({
             id: itemId,
             source: thread.source,
@@ -424,15 +499,9 @@ const make = Effect.gen(function* () {
             gitRoot,
             gitBranch: outcome.worktree?.branch ?? null,
             domain: gitRoot !== null ? "coding" : "personal",
-            running: false,
-            readOnlyWhileRunning: false,
-            livenessBadges: matchLivenessBadges({
-              sessionId: thread.providerSessionId,
-              title: thread.title,
-              cwd,
-              tmuxSessions: hostTasks.tmuxSessions,
-              orcaSessions: hostTasks.orcaSessions,
-            }),
+            running,
+            readOnlyWhileRunning: running,
+            livenessBadges,
             updatedAt: thread.updatedAt,
             adoptedThreadId: null,
           });
@@ -572,6 +641,12 @@ const make = Effect.gen(function* () {
     let isRunning = input.running === true;
     if (input.source === "hermes" && !isRunning) {
       isRunning = yield* isHermesSessionCurrentlyRunning(input.profileId, input.sessionId);
+    } else if (input.source !== "hermes" && !isRunning) {
+      isRunning = yield* isScannerSessionCurrentlyRunning({
+        sessionId: input.sessionId,
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        cwd: input.cwd ?? null,
+      });
     }
 
     if (isRunning && input.takeover === true) {
@@ -659,6 +734,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orElseSucceed(() => null));
 
       if (existingOwner !== null) {
+        recordAdoptedSession(existingOwner, input);
         return {
           threadId: existingOwner,
           projectId,
@@ -686,6 +762,7 @@ const make = Effect.gen(function* () {
           ),
         );
 
+      recordAdoptedSession(imported.threadId, input);
       return {
         threadId: imported.threadId,
         projectId,
@@ -729,6 +806,7 @@ const make = Effect.gen(function* () {
           detail: `External ${input.source} session '${input.sessionId}' was not found or could not be imported.`,
         });
       }
+      recordAdoptedSession(existingShell.id, input);
       return {
         threadId: existingShell.id,
         projectId: existingShell.projectId,
@@ -737,6 +815,7 @@ const make = Effect.gen(function* () {
       };
     }
 
+    recordAdoptedSession(threadId, input);
     return {
       threadId,
       projectId,
@@ -748,6 +827,7 @@ const make = Effect.gen(function* () {
   return ExternalSessionAdopter.of({
     listExternalSessions,
     adoptSession,
+    isThreadReadOnlyWhileExternalRunning,
   });
 });
 

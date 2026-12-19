@@ -557,6 +557,19 @@ const make = Effect.fn("HermesGatewayBridge.make")(function* (
           }
           return;
         }
+        if (ws.protocol !== HERMES_WS_SUBPROTOCOL) {
+          settled = true;
+          ws.terminate();
+          resume(
+            Effect.fail(
+              new HermesGatewayError({
+                code: "protocol",
+                detail: `Expected WebSocket subprotocol '${HERMES_WS_SUBPROTOCOL}', got '${ws.protocol || "(none)"}'.`,
+              }),
+            ),
+          );
+          return;
+        }
         opened = true;
         settled = true;
         const created: ActiveGatewaySession = {

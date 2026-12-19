@@ -99,6 +99,15 @@ const makeHarness = (options?: {
   readonly status?: "connected" | "offline" | "draining";
   readonly servedProfiles?: ReadonlyArray<string>;
   readonly shells?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly threadRecordsById?: Readonly<
+    Record<
+      string,
+      {
+        readonly runs: ReadonlyArray<{ readonly id: string; readonly status: string }>;
+        readonly turnItems: ReadonlyArray<Record<string, unknown>>;
+      }
+    >
+  >;
   readonly wsHandler?: (
     method: string,
     params?: Record<string, unknown>,
@@ -159,6 +168,13 @@ const makeHarness = (options?: {
           threads: filtered,
         });
       },
+      getThreadRecords: (threadId: ThreadId) =>
+        Effect.succeed(
+          options?.threadRecordsById?.[threadId] ?? {
+            runs: [],
+            turnItems: [],
+          },
+        ),
       dispatch: (command: OrchestrationV2Command) =>
         Ref.update(dispatchedCommands, (prev) => [...prev, command]).pipe(
           Effect.as({
@@ -1301,6 +1317,158 @@ describe("AgentControlTowerService", () => {
           expect(yield* resumeCallCount()).toBe(3);
           yield* tower.getSnapshot();
           expect(yield* resumeCallCount()).toBe(3);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "populates t3_secret_request and hermes_room_approval in needsYou and responds to both",
+    () =>
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("t3-secret-thread");
+        const turnItemId = TurnItemId.make("secret-item-1");
+        const nowIso = "2026-12-19T06:30:00.000Z";
+        const harness = yield* makeHarness({
+          servedProfiles: ["default"],
+          shells: [
+            buildThreadShell({
+              id: threadId,
+              title: "Deploy app",
+              status: "running",
+              updatedAtIso: nowIso,
+            }),
+          ],
+          threadRecordsById: {
+            [threadId]: {
+              runs: [{ id: "run-1", status: "running" }],
+              turnItems: [
+                {
+                  id: turnItemId,
+                  type: "secret_request",
+                  runId: "run-1",
+                  label: "OPENAI_API_KEY",
+                  reason: "Needed for deploy verification",
+                  secretStatus: "pending",
+                  createdAt: DateTime.makeUnsafe(nowIso),
+                  updatedAt: DateTime.makeUnsafe(nowIso),
+                },
+              ],
+            },
+          },
+          wsHandler: (method, params) => {
+            if (method === "session.active_list") {
+              return Effect.succeed({ sessions: [] });
+            }
+            if (method === "groups.list_all") {
+              return Effect.succeed({
+                rooms: [{ room_id: "room-1", name: "Ops Room", disbanded_at: null }],
+              });
+            }
+            if (method === "groups.state") {
+              expect(params).toEqual({ room_id: "room-1" });
+              return Effect.succeed({
+                driver_status: {
+                  pending_actions: [
+                    {
+                      kind: "approval",
+                      member_id: "ops-agent",
+                      task_id: "task-7",
+                      execution_generation: 3,
+                      request_id: "req-room-1",
+                      session_id: "room-sess-1",
+                      approval: {
+                        description: "Approve production restart",
+                        command: "systemctl restart app",
+                      },
+                    },
+                  ],
+                },
+              });
+            }
+            if (method === "groups.approve") {
+              return Effect.succeed({ approved: true });
+            }
+            return Effect.succeed({});
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const tower = yield* AgentControlTowerService.AgentControlTowerService;
+          const snap = yield* tower.getSnapshot();
+
+          const secretItem = snap.needsYou.find((item) => item.kind === "t3_secret_request");
+          expect(secretItem).toMatchObject({
+            id: `t3_secret_request:${threadId}:${turnItemId}`,
+            kind: "t3_secret_request",
+            urgent: true,
+            title: "OPENAI_API_KEY",
+            summary: "Needed for deploy verification",
+            threadId,
+            promptId: turnItemId,
+            choices: ["save", "decline"],
+          });
+          const session = snap.sessions.find((entry) => entry.threadId === threadId);
+          expect(session?.needsAttention).toBe(true);
+
+          const roomItem = snap.needsYou.find((item) => item.kind === "hermes_room_approval");
+          expect(roomItem).toMatchObject({
+            id: "hermes_room_approval:room-1:req-room-1",
+            kind: "hermes_room_approval",
+            urgent: true,
+            title: "Approve production restart",
+            summary: "Approve production restart",
+            roomId: "room-1",
+            promptId: "req-room-1",
+            memberId: "ops-agent",
+            taskId: "task-7",
+            executionGeneration: 3,
+            command: "systemctl restart app",
+            choices: ["once", "deny"],
+          });
+
+          expect(
+            yield* tower.respondNeedsYou({
+              kind: "t3_secret_request",
+              threadId,
+              turnItemId,
+              answer: { type: "save", secret: "sk-test" },
+            }),
+          ).toEqual({ resolved: true });
+          expect(yield* Ref.get(harness.secretAnswers)).toEqual([
+            {
+              threadId,
+              turnItemId,
+              answer: { type: "save", secret: "sk-test" },
+            },
+          ]);
+
+          expect(
+            yield* tower.respondNeedsYou({
+              kind: "hermes_room_approval",
+              roomId: "room-1",
+              memberId: "ops-agent",
+              taskId: "task-7",
+              executionGeneration: 3,
+              choice: "once",
+              requestId: "req-room-1",
+            }),
+          ).toEqual({ resolved: true });
+          const approveCalls = (yield* Ref.get(harness.wsCalls)).filter(
+            (call) => call.method === "groups.approve",
+          );
+          expect(approveCalls).toEqual([
+            {
+              method: "groups.approve",
+              params: {
+                room_id: "room-1",
+                member_id: "ops-agent",
+                task_id: "task-7",
+                execution_generation: 3,
+                choice: "once",
+                request_id: "req-room-1",
+              },
+            },
+          ]);
         }).pipe(Effect.provide(harness.layer));
       }),
   );

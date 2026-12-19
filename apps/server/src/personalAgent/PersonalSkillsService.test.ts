@@ -516,7 +516,8 @@ describe("PersonalSkillsService", () => {
           ),
         );
 
-        expect(result.disabledSkills).toContain("deep-dive");
+        // Secondary profile toggles must not globally disable the skill across other profiles.
+        expect(result.disabledSkills).toEqual([]);
         const toggleCall = httpCalls.find(
           (call) => call.method === "PUT" && call.path.startsWith("/api/skills/toggle"),
         );

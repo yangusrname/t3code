@@ -99,6 +99,7 @@ export function SubagentTailScreen({
         setErrorDetail(failure ?? m(msg("Could not load output tail.")));
         return;
       }
+      setErrorDetail(null);
       setTail(result.value);
     });
   }, [environmentId, isHermesTailSupported, m, node.profileId, node.sessionId, node.subagentId]);
@@ -125,6 +126,7 @@ export function SubagentTailScreen({
       { environmentId, input },
       { reportFailure: false },
     ).then((result) => {
+      if (!mountedRef.current) return;
       setSteering(false);
       const failure = commandError(result, m);
       if (failure !== null || result._tag !== "Success") {
@@ -157,6 +159,7 @@ export function SubagentTailScreen({
       { environmentId, input: interruptInput },
       { reportFailure: false },
     ).then((result) => {
+      if (!mountedRef.current) return;
       setInterrupting(false);
       const failure = commandError(result, m);
       if (failure !== null || result._tag !== "Success") {

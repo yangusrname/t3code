@@ -60,6 +60,7 @@ export function SidebarExternalSessionsSection({
       void navigate({
         to: "/$environmentId/$threadId",
         params: { environmentId, threadId: session.adoptedThreadId },
+        ...(isExternalSessionReadOnly(session) ? { search: { externalReadOnly: true } } : {}),
       });
       return;
     }
@@ -93,6 +94,7 @@ export function SidebarExternalSessionsSection({
     void navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId, threadId: result.value.threadId },
+      ...(result.value.readOnlyWhileRunning ? { search: { externalReadOnly: true } } : {}),
     });
   };
 
